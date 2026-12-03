@@ -19,28 +19,30 @@ const RIG = (() => {
     chibi3: { label: 'Chibi 3 đầu', heads: 3, leg: 0.3, arm: 0.235, sh: 0.085, hip: 0.06, neck: 0.025, hand: 0.07, foot: 0.15, ankle: 0.06, limb: 1.35, belly: 1.15 },
     chibi25: { label: 'Chibi 2.5 đầu', heads: 2.5, leg: 0.26, arm: 0.215, sh: 0.08, hip: 0.062, neck: 0.02, hand: 0.072, foot: 0.155, ankle: 0.062, limb: 1.45, belly: 1.2 },
     chibi2: { label: 'Chibi 2 đầu (SD)', heads: 2, leg: 0.22, arm: 0.195, sh: 0.075, hip: 0.063, neck: 0.016, hand: 0.075, foot: 0.16, ankle: 0.065, limb: 1.6, belly: 1.25 },
+    monk: { label: 'Mẫu: Hòa thượng chibi (2.7 đầu, áo cà sa)', heads: 2.6824, leg: 0.3139, arm: 0.1526, sh: 0.1627, hip: 0.104, neck: 0.004, hand: 0.143, foot: 0.1367, ankle: 0.0608, limb: 1.7, belly: 1.55,
+      headJ: 0.0417, zHead: -0.0421, shDrop: 0.0807, armSplit: 0.1971, legZ: -0.031, footZ: 0.0152, footX: 1.1183, clavY: 0.0538, clavK: 0.3472, toeK: 0.6196, toeY: 0.0066, legSplit: 0.417 },
     chibi15: { label: 'Siêu chibi 1.6 đầu', heads: 1.6, leg: 0.17, arm: 0.17, sh: 0.07, hip: 0.065, neck: 0.012, hand: 0.08, foot: 0.17, ankle: 0.07, limb: 1.8, belly: 1.3 },
   };
-  const defaults = (kind = 'normal') => ({ kind, H: kind.startsWith('chibi') ? 1.0 : kind === 'dwarf' ? 1.3 : kind === 'kid' ? 1.2 : 1.78, headSize: 1, legK: 1, armK: 1, shK: 1, hipK: 1, neckK: 1,
+  const defaults = (kind = 'normal') => ({ kind, H: kind === 'monk' ? 1.0 : kind.startsWith('chibi') ? 1.0 : kind === 'dwarf' ? 1.3 : kind === 'kid' ? 1.2 : 1.78, headSize: 1, legK: 1, armK: 1, shK: 1, hipK: 1, neckK: 1,
     handK: 1, footK: 1, armAngle: 0, fingers: false, tail: 0, ears: false, hair: 0, yaw: 0, offset: [0, 0, 0], ...PROPS[kind] });
 
   /* ---------------- bố cục khớp (vị trí world, nhìn +Z, trái = +X) ---------------- */
   function layout(p) {
     const H = p.H, out = []; const add = (n, par, pos) => out.push([n, par, pos]);
-    const headH = Math.min(H / p.heads * p.headSize, H * 0.62), headY = H - 0.76 * headH;
-    const neckY = Math.max(Math.min(headY - p.neck * p.neckK * H, H - headH - 0.008 * H), H * 0.25), armY = neckY - Math.max(0.022, 0.034 * Math.min(1, p.heads / 7.5)) * H;
+    const headH = Math.min(H / p.heads * p.headSize, H * 0.62), headY = H - (1 - (p.headJ ?? 0.24)) * headH, zl = (p.zHead || 0) * H;
+    const neckY = Math.max(Math.min(headY - p.neck * p.neckK * H, H - headH - 0.008 * H), H * 0.25), armY = neckY - (p.shDrop ?? Math.max(0.022, 0.034 * Math.min(1, p.heads / 7.5))) * H;
     const ankleY = p.ankle * H, crotch = Math.min(p.leg * p.legK * H, armY - 0.2 * (armY - ankleY));
     const uplegY = crotch + 0.025 * H, hipsY = Math.min(uplegY + 0.03 * H, armY - 0.08 * H);
     add('Hips', null, [0, hipsY, 0]);
-    const sp = (t, z) => [0, hipsY + (neckY - hipsY) * t, z * H];
+    const sp = (t, z) => [0, hipsY + (neckY - hipsY) * t, z * H + zl * t];
     add('Spine', 'Hips', sp(0.2, 0.003)); add('Spine1', 'Spine', sp(0.44, 0.006)); add('Spine2', 'Spine1', sp(0.7, 0.003));
-    add('Neck', 'Spine2', [0, neckY, -0.003 * H]); add('Head', 'Neck', [0, headY, 0.008 * H]); add('HeadTop_End', 'Head', [0, H, 0.011 * H]);
+    add('Neck', 'Spine2', [0, neckY, -0.003 * H + zl]); add('Head', 'Neck', [0, headY, 0.008 * H + zl]); add('HeadTop_End', 'Head', [0, H, 0.011 * H + zl]);
     const shX = p.sh * p.shK * H, a = p.armAngle * M.D2R, armL = p.arm * p.armK * H, handL = p.hand * p.handK * H;
     const hipX = p.hip * p.hipK * H, footL = p.foot * p.footK * H;
     for (const [S, sg] of [['Left', 1], ['Right', -1]]) {
       const d = [sg * Math.cos(a), -Math.sin(a), 0];
-      const clav = [sg * shX * 0.34, armY + 0.003 * H, 0], arm = [sg * shX, armY, -0.005 * H];
-      const elbow = M.add(arm, M.scl(d, armL * 0.524)), wrist = M.add(elbow, M.scl(d, armL * 0.476));
+      const zs = zl * M.clamp((armY - hipsY) / Math.max(neckY - hipsY, 1e-6), 0, 1), clav = [sg * shX * (p.clavK ?? 0.34), armY + (p.clavY ?? 0.003) * H, zs], arm = [sg * shX, armY, -0.005 * H + zs];
+      const asp = p.armSplit ?? 0.524, elbow = M.add(arm, M.scl(d, armL * asp)), wrist = M.add(elbow, M.scl(d, armL * (1 - asp)));
       add(S + 'Shoulder', 'Spine2', clav); add(S + 'Arm', S + 'Shoulder', arm); add(S + 'ForeArm', S + 'Arm', elbow); add(S + 'Hand', S + 'ForeArm', wrist);
       if (!p.fingers) add(S + 'HandEnd', S + 'Hand', M.add(wrist, M.scl(d, handL)));
       else {
@@ -53,9 +55,9 @@ const RIG = (() => {
         let q = M.add(wrist, M.add(M.scl(d, handL * 0.12), M.add(M.scl(fz, handL * 0.18), M.scl(up, -0.04 * handL)))); add(`${S}HandThumb1`, S + 'Hand', q);
         for (let i = 0; i < 3; i++) { q = M.add(q, M.scl(td, handL * [0.2, 0.17, 0.14][i])); add(`${S}HandThumb${i + 2}`, `${S}HandThumb${i + 1}`, q); }
       }
-      const upleg = [sg * hipX, uplegY, 0], ankle = [sg * hipX, ankleY, -0.011 * H], knee = [sg * hipX, ankleY + (uplegY - ankleY) * 0.49, 0.004 * H];
+      const lz = (p.legZ ?? 0) * H, fz0 = (p.footZ ?? -0.011) * H, upleg = [sg * hipX, uplegY, lz], ankle = [sg * hipX * (p.footX ?? 1), ankleY, fz0], knee = [sg * hipX * (1 + (p.footX ?? 1)) / 2, ankleY + (uplegY - ankleY) * (p.legSplit ?? 0.49), (lz + fz0) / 2 + 0.015 * H];
       add(S + 'UpLeg', 'Hips', upleg); add(S + 'Leg', S + 'UpLeg', knee); add(S + 'Foot', S + 'Leg', ankle);
-      add(S + 'ToeBase', S + 'Foot', [sg * hipX, 0.011 * H, ankle[2] + footL * 0.64]); add(S + 'Toe_End', S + 'ToeBase', [sg * hipX, 0.011 * H, ankle[2] + footL]);
+      add(S + 'ToeBase', S + 'Foot', [ankle[0], (p.toeY ?? 0.011) * H, ankle[2] + footL * (p.toeK ?? 0.64)]); add(S + 'Toe_End', S + 'ToeBase', [ankle[0], (p.toeY ?? 0.011) * H, ankle[2] + footL]);
       if (p.ears) { const e0 = [sg * headH * 0.42, headY + headH * 0.42, 0]; add(S + 'Ear', 'Head', e0); add(S + 'Ear_End', S + 'Ear', M.add(e0, [sg * headH * 0.18, headH * 0.32, -headH * 0.03])); }
     }
     if (p.tail > 0) { const n = Math.round(p.tail), L = Math.max(0.35, 0.5 * (hipsY / H)) * H; let q = [0, hipsY - 0.02 * H, -0.06 * H * p.belly * p.limb], prev = 'Hips';
@@ -65,6 +67,23 @@ const RIG = (() => {
     // xoay + dời theo mesh
     if (p.yaw || (p.offset && p.offset.some(v => v))) { const R = M.axisAngle([0, 1, 0], p.yaw * M.D2R); for (const o of out) o[2] = M.add(M.m3v(R, o[2]), p.offset || [0, 0, 0]); }
     return { joints: out, headH, crotch, armY, neckY, hipsY, ankleY };
+  }
+  /* lấy tỉ lệ từ rig có sẵn (vd. nhân vật mẫu) → tham số bộ tạo xương */
+  function extract(sc, label) {
+    const R = SK.roles(sc), W = SK.worldRest(sc), hh = SK.height(sc), lo = hh.lo, H = hh.h; const P = r => R[r] != null ? M.sub(M.m4pos(W[R[r]]), [0, lo, 0]) : null;
+    const need = ['hips', 'head', 'upperarm_L', 'hand_L', 'upperleg_L', 'foot_L']; const miss = need.filter(r => R[r] == null); if (miss.length) throw new Error('Rig mẫu thiếu vai trò: ' + miss.join(', '));
+    const hips = P('hips'), head = P('head'), neck = P('neck') || M.lerp3(hips, head, 0.9), ua = P('upperarm_L'), la = P('lowerarm_L'), hand = P('hand_L'), ul = P('upperleg_L'), ft = P('foot_L'), toe = P('toe_L'), sh = P('shoulder_L');
+    const kids = j => sc.nodes[j].children.filter(c => sc.joints.includes(c)); const tipOf = j => { let c = j, d = 0; while (kids(c).length && d < 6) { c = kids(c)[0]; d++; } return M.sub(M.m4pos(W[c]), [0, lo, 0]); };
+    const chin = neck[1] + 0.008 * H; const headH = Math.max(H - chin, 0.05 * H); const armL = M.dist(ua, la || hand) + M.dist(la || ua, hand);
+    const handTip = tipOf(R.hand_L), toeTip = R.toe_L != null ? tipOf(R.toe_L) : toe || M.add(ft, [0, 0, 0.1 * H]);
+    const base = Object.keys(PROPS).map(k => [k, Math.abs(PROPS[k].heads - H / headH)]).sort((a, b) => a[1] - b[1])[0][0];
+    const p = { ...defaults(base), label: label || ('Mẫu: ' + sc.name), H, heads: H / headH, headSize: 1, headJ: M.clamp((head[1] - chin) / headH, 0, 0.6), neck: 0.004, neckK: 1,
+      leg: (ul[1] - 0.025 * H) / H, sh: Math.abs(ua[0] - hips[0]) / H, hip: Math.abs(ul[0] - hips[0]) / H, arm: armL / H, hand: Math.max(M.dist(hand, handTip), 0.02 * H) / H,
+      foot: Math.max(Math.abs(toeTip[2] - ft[2]), 0.05 * H) / H, ankle: ft[1] / H, armAngle: Math.atan2(ua[1] - hand[1], Math.abs(hand[0] - ua[0])) * M.R2D,
+      zHead: (head[2] - hips[2]) / H, shDrop: Math.max(0, (neck[1] - ua[1]) / H), armSplit: la ? M.dist(ua, la) / armL : 0.524, legZ: (ul[2] - hips[2]) / H, footZ: (ft[2] - hips[2]) / H, footX: Math.abs(ft[0] - hips[0]) / Math.max(Math.abs(ul[0] - hips[0]), 1e-6),
+      clavY: sh ? (sh[1] - ua[1]) / H : 0.003, toeK: toe ? M.clamp((toe[2] - ft[2]) / Math.max(toeTip[2] - ft[2], 1e-6), 0.2, 0.95) : 0.64, toeY: toe ? toe[1] / H : 0.011,
+      legSplit: P('lowerleg_L') ? (P('lowerleg_L')[1] - ft[1]) / Math.max(ul[1] - ft[1], 1e-6) : 0.49, clavK: sh ? M.clamp(Math.abs(sh[0] - hips[0]) / Math.max(Math.abs(ua[0] - hips[0]), 1e-6), 0.05, 0.9) : 0.34, fingers: false, offset: [hips[0], lo, hips[2]] };
+    p.kind = 'custom'; return p;
   }
   /* tên Unreal cho ngón/phụ */
   const UEX = c => { let m = c.match(/^(Left|Right)Hand(Thumb|Index|Middle|Ring|Pinky)(\d)$/); if (m) return `${m[2].toLowerCase()}_0${m[3]}_${m[1][0].toLowerCase()}`;
@@ -114,8 +133,8 @@ const RIG = (() => {
     tube([pos.Hips[0], tb, pos.Hips[2]], pos.Spine1, tra, R(0.07) * be, 1.35, 0.95, 16, 6);
     tube(pos.Spine1, M.lerp3(pos.Spine2, pos.Neck, 0.55), R(0.07) * be, R(0.06) * Math.max(1, be * 0.9), 1.45, 0.9, 16, 6);
     tube(pos.Neck, M.lerp3(pos.Neck, pos.Head, 1.0), R(0.026), R(0.028), 1, 1, 10, 3);
-    const hh = L.headH, hc = M.add(pos.Head, M.m3v(yawR, [0, 0.29 * hh, 0.04 * hh]));
-    ell(hc, hh * 0.47, hh * 0.52, hh * 0.47);
+    const hh = L.headH, hc = M.add(pos.HeadTop_End, M.m3v(yawR, [0, -0.5 * hh, 0.03 * hh]));
+    ell(hc, hh * 0.47, hh * 0.5, hh * 0.47);
     for (const S of ['Left', 'Right']) {
       tube(pos[S + 'Shoulder'], pos[S + 'Arm'], R(0.032), R(0.034), 1, 1, 10, 3);
       tube(pos[S + 'Arm'], pos[S + 'ForeArm'], R(0.034), R(0.029), 1, 1, 12, 6);
@@ -178,7 +197,7 @@ const RIG = (() => {
     const zRef = M.median(zspan.slice(Math.floor(NB * 0.35), Math.floor(NB * 0.85)).filter(v => v > 0)) || 0.1 * H;
     let crotchB = -1; const gapT = 0.012 * H; const body = b => zspan[b] > 0.45 * zRef && minC[b] < gapT;
     let hadGap = false; for (let b = 3; b < NB * 0.75; b++) { if (!body(b)) hadGap = true; if (hadGap && body(b) && body(b + 1) && body(b + 2)) { crotchB = b; break; } }
-    const crotch = crotchB > 0 ? yb(crotchB) : null;
+    let crotch = crotchB > 0 ? yb(crotchB) : null, robe = false;
     const legPts = crotch ? C.filter(q => q[1] > 0.12 * H && q[1] < crotch - 0.03 * H) : [];
     const legX = legPts.length > 30 ? (M.median(legPts.filter(q => q[0] > 0).map(q => q[0])) + M.median(legPts.filter(q => q[0] < 0).map(q => -q[0]))) / 2 : null;
     const c0 = crotch ?? 0.45 * H; const torsoBins = []; for (let b = 0; b < NB; b++) { const y = yb(b); if (y > c0 + 0.03 * H && y < c0 + 0.16 * (H - c0)) torsoBins.push(ext[b]); }
@@ -191,6 +210,14 @@ const RIG = (() => {
       armAngle = M.clamp(Math.atan(-slope) * M.R2D, -10, 75); const shX0 = torsoHalf * 1.05; shY = my + slope * (shX0 - mx);
       let rs = 0; for (let i = 0; i < xs.length; i++) rs += (ys[i] - (my + slope * (xs[i] - mx))) ** 2; armSd = Math.sqrt(rs / xs.length) * Math.cos(Math.atan(slope));
       reach = pct(xs, 0.995); }
+    // tay theo lát dọc |x|: đường tâm (giữa mép trên & dưới) của các lát mảnh — bền với tay áo rộng / thân to
+    { const sl = []; const x0 = 0.42 * reach0, x1 = 0.9 * reach0, NS = 12;
+      for (let i = 0; i < NS; i++) { const a = x0 + (x1 - x0) * i / NS, b = a + (x1 - x0) / NS; const Y = C.filter(q => Math.abs(q[0]) >= a && Math.abs(q[0]) < b && q[1] > c0).map(q => q[1]); if (Y.length < 12) continue;
+        const top = pct(Y, 0.97), bot = pct(Y, 0.03); if (top - bot > 0.3 * H) continue; sl.push([(a + b) / 2, top, bot]); }
+      if (sl.length >= 4) { const fit = (pts) => { const mx = pts.reduce((s, q) => s + q[0], 0) / pts.length, my = pts.reduce((s, q) => s + q[1], 0) / pts.length; let sxy = 0, sxx = 0; for (const q of pts) { sxy += (q[0] - mx) * (q[1] - my); sxx += (q[0] - mx) ** 2; } const k = sxx > 0 ? sxy / sxx : 0; return [k, my - k * mx]; };
+        const [kt, bt] = fit(sl.map(q => [q[0], q[1]])); const thick = M.median(sl.map(q => q[1] - q[2])); const ang = Math.atan(-kt) * M.R2D;
+        const shX0 = torsoHalf * 1.05; const sy = kt * Math.min(shX0, x0) + bt - thick / 2;
+        if (Number.isFinite(ang) && (armPts.length <= 40 || Math.abs(ang - armAngle) > 6 || !(shY > c0))) { armAngle = M.clamp(ang, -10, 75); shY = sy; armSd = Math.max(thick / 3, 0.006 * H); } } }
     // cổ: chỗ hẹp nhất giữa vai và đỉnh; đầu = từ cổ tới đỉnh
     const y0 = (shY ?? c0 + 0.6 * (H - c0)) + Math.max(0.01 * H, 1.6 * armSd); let neckB = -1, best = 1e9;
     const w90 = bins.map(B => B.length ? pct(B.map(q => Math.abs(q[0])), 0.9) : 0);
@@ -199,6 +226,8 @@ const RIG = (() => {
     for (let b = 0; b < NB; b++) { const y = yb(b); if (y < y0 || (headB >= 0 && b >= headB) || y > H * 0.97) continue; const B = bins[b]; const e = B.length ? pct(B.map(q => Math.abs(q[0])), 0.98) : 0; if (e > 0 && e < best) { best = e; neckB = b; } }
     const neckY = neckB >= 0 ? yb(neckB) : H * 0.83; let headH = Math.max(H - neckY, 0.08 * H);
     const heads = M.clamp(H / headH, 1.3, 9);
+    { const pr = Object.keys(PROPS).map(k => [k, Math.abs(PROPS[k].heads - heads)]).sort((a, b) => a[1] - b[1])[0][0]; const legP = PROPS[pr].leg * H;
+      if (!crotch || crotch < 0.6 * legP || crotch > 1.5 * legP) { robe = true; crotch = null; } }   // áo choàng / váy che khe chân → dùng tỉ lệ chuẩn
     const base = Object.keys(PROPS).map(k => [k, Math.abs(PROPS[k].heads - heads)]).sort((a, b) => a[1] - b[1])[0][0];
     const p = defaults(base); p.H = H; p.heads = heads; p.headSize = 1; p.yaw = o.yaw || 0;
     p.offset = M.add(ctr, M.m3v(M.axisAngle([0, 1, 0], yaw), [cx, 0, cz]));
@@ -214,10 +243,23 @@ const RIG = (() => {
     if (shY != null) { const neckLen = Math.max(0.012 * H, (shY + 0.034 * H * Math.min(1, heads / 7.5)) - neckY); }
     p.armAngle = armAngle; const ca = Math.cos(armAngle * M.D2R);
     p.arm = Math.max(0.12, ((reach - p.sh * H) / Math.max(ca, 0.25) - p.hand * H) / H); p.armK = 1;
-    const info = { H, heads, crotch, legX, torsoHalf, shHalf, armAngle, shY, neckY, headH, reach, base, nPts: pts.length };
+    const info = { H, heads, crotch, robe, legX, torsoHalf, shHalf, armAngle, shY, neckY, headH, reach, base, nPts: pts.length };
     return { params: p, info };
   }
 
+  /* khớp theo KIỂU MẪU: giữ nguyên tỉ lệ của kiểu (vd. hòa thượng chibi), chỉ co giãn theo chiều cao + đặt tâm theo mesh */
+  const pct2 = (arr, p) => { const s = arr.slice().sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(p * (s.length - 1)))]; };
+  function fitTemplate(sc, kind, o = {}) {
+    const yaw = (o.yaw || 0) * M.D2R, Rin = M.axisAngle([0, 1, 0], -yaw); const pts = samplePoints(sc, o.samples || 16000);
+    let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (const q of pts) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], q[i]); hi[i] = Math.max(hi[i], q[i]); }
+    const H = hi[1] - lo[1]; const ctr = [(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2]; const C = pts.map(q => M.m3v(Rin, M.sub(q, ctr)));
+    const p = defaults(kind);
+    // tâm theo 2 bàn chân (đối xứng, ít bị áo / đồ cầm tay lệch): x = giữa 2 chân; z hông = z cổ chân − độ lệch cổ chân của kiểu
+    const feet = C.filter(q => q[1] < 0.05 * H), band = C.filter(q => q[1] > 0.25 * H && q[1] < 0.5 * H);
+    let cx, cz; if (feet.length > 40) { const xs = feet.map(q => q[0]); cx = (pct2(xs, 0.03) + pct2(xs, 0.97)) / 2; cz = M.median(feet.map(q => q[2])) - 0.4 * p.foot * H - (p.footZ ?? -0.011) * H; }
+    else { cx = M.median((band.length > 20 ? band : C).map(q => q[0])); cz = M.median((band.length > 20 ? band : C).map(q => q[2])); } p.H = H * (o.scale || 1); p.yaw = o.yaw || 0; p.offset = M.add(ctr, M.m3v(M.axisAngle([0, 1, 0], yaw), [cx, 0, cz])); p.kind = kind;
+    return { params: p, info: { H, heads: p.heads, base: kind, template: true, nPts: pts.length } };
+  }
   /* ---------------- gắn da ---------------- */
   const swapName = n => n.replace(/Left/g, '\u0001').replace(/Right/g, 'Left').replace(/\u0001/g, 'Right').replace(/left/g, '\u0001').replace(/right/g, 'left').replace(/\u0001/g, 'right')
     .replace(/_l(?=$|_|\.|\d)/g, '\u0001').replace(/_r(?=$|_|\.|\d)/g, '_l').replace(/\u0001/g, '_r').replace(/_L(?=$|_|\.|\d)/g, '\u0001').replace(/_R(?=$|_|\.|\d)/g, '_L').replace(/\u0001/g, '_R')
@@ -408,5 +450,5 @@ const RIG = (() => {
       POSE.writeFrame(anim, k, pose); }
     return anim;
   }
-  return { PROPS, defaults, layout, build, bodyMesh, restPN, samplePoints, analyze, bind, segments, weld, smoothWeights, normalizeWeights, mirrorWeights, mirrorMap, swapName, dissolveBone, paint, weightStats, symmetryError, deformTest, romAnim, nameFor };
+  return { PROPS, defaults, extract, fitTemplate, layout, build, bodyMesh, restPN, samplePoints, analyze, bind, segments, weld, smoothWeights, normalizeWeights, mirrorWeights, mirrorMap, swapName, dissolveBone, paint, weightStats, symmetryError, deformTest, romAnim, nameFor };
 })();

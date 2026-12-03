@@ -30,6 +30,7 @@ const SK = (() => {
   const mapRoles = names => {
     const roles = {};
     names.forEach((nm, k) => { const r = roleOf(nm); if (!r) return; const key = r + (sideOf(nm) ? '_' + sideOf(nm) : '');
+      if (r === 'hips' && key in roles) { if (/hips|pelvis/i.test(nm) && !/hips|pelvis/i.test(names[roles[key]])) roles[key] = k; return; }   // 'root' chỉ là hông khi không có hips/pelvis
       if (['spine', 'neck'].includes(r) && key in roles) return; if (!(key in roles) || r === 'chest') roles[key] = (r === 'chest' && key in roles) ? roles[key] : k; });
     return roles;
   };
@@ -92,7 +93,8 @@ const SK = (() => {
   /* role → nodeIdx. Sau khi đoán theo tên, suy thêm theo cây xương cho các bộ tên lạ
      (vd. BVH cổ điển: LeftCollar → LeftShoulder(=cánh tay) → LeftElbow → LeftWrist):
      thiếu cánh tay trên → cha của cẳng tay; thiếu đùi → cha của cẳng chân; thiếu bàn tay/chân → con của cẳng */
-  const roles = sc => { const r = mapRoles(jointNames(sc)); const out = {}; for (const k in r) out[k] = sc.joints[r[k]];
+  const roles = sc => { const out = rolesAuto(sc); if (sc.roleMap) for (const k in sc.roleMap) { const v = sc.roleMap[k]; if (v == null || v < 0) delete out[k]; else if (sc.nodes[v]) out[k] = v; } return out; };   // định nghĩa rig do người dùng sửa sẽ đè lên
+  const rolesAuto = sc => { const r = mapRoles(jointNames(sc)); const out = {}; for (const k in r) out[k] = sc.joints[r[k]];
     const js = new Set(sc.joints); const par = j => { const p = sc.nodes[j].parent; return p != null && js.has(p) ? p : null; };
     const kid = j => sc.nodes[j].children.find(c => js.has(c));
     for (const s of ['L', 'R']) {
@@ -184,5 +186,5 @@ const SK = (() => {
     for (let v = 0; v < n; v++) { let x = 0, y = 0, z = 0; const p = [m.pos[v * 3], m.pos[v * 3 + 1], m.pos[v * 3 + 2]];
       for (let c = 0; c < 4; c++) { const w = m.wgt[v * 4 + c]; if (w <= 0) continue; const q = M.m4pt(S[m.jnt[v * 4 + c]], p); x += w * q[0]; y += w * q[1]; z += w * q[2]; }
       out[v * 3] = x; out[v * 3 + 1] = y; out[v * 3 + 2] = z; } return out; };
-  return { ROLE_PATTERNS, sideOf, roleOf, mapRoles, CANON, PRESETS, isEnd, newScene, worldRest, worldAt, localMat, jointNames, roles, buildSkeleton, order, height, skinPositions };
+  return { ROLE_PATTERNS, sideOf, roleOf, mapRoles, CANON, PRESETS, isEnd, newScene, worldRest, worldAt, localMat, jointNames, roles, rolesAuto, buildSkeleton, order, height, skinPositions };
 })();

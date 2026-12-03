@@ -54,6 +54,12 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{border-bottom:1
 .k{font-family:var(--mono);background:#11151c;border:1px solid var(--line);border-radius:5px;padding:0 4px;font-size:12px}
 .formula{font-family:var(--mono);font-size:12px;background:#11151c;border:1px solid var(--line);border-radius:8px;padding:8px;white-space:pre-wrap;color:#cfe3ff}
 
+.bodymap{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin:8px 0;grid-auto-rows:minmax(40px,auto)}
+.bodymap button{border:1px solid var(--line);background:#1a1f2a;color:var(--txt);border-radius:8px;font-size:11px;padding:4px 3px;cursor:pointer;line-height:1.2;overflow:hidden;text-overflow:ellipsis}
+.bodymap button small{display:block;color:var(--mut);font:10px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bodymap button.ok{border-color:#2f8f5b;background:#15281f}.bodymap button.miss{border-color:#9a3a3a;background:#2a1717}.bodymap button.armed{outline:2px solid var(--acc);background:#1b2f4d}
+.rmrow{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:3px 6px;align-items:center}.rmrow select{width:100%;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:6px;font:11px var(--mono)}
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:8px 0}.gallery figure{margin:0;background:#11151c;border:1px solid var(--line);border-radius:8px;overflow:hidden}.gallery img{width:100%;display:block;cursor:zoom-in}.gallery figcaption{font:11px var(--mono);color:var(--mut);padding:4px 6px}
 /* thanh cuộn luôn hiện cho menu phải */
 .pane{overflow-y:scroll;scrollbar-width:auto;scrollbar-color:#566074 #12151c;scroll-behavior:smooth}
 .pane::-webkit-scrollbar{width:12px}.pane::-webkit-scrollbar-track{background:#12151c;border-left:1px solid var(--line)}
@@ -91,6 +97,9 @@ details.sec>div{padding:2px 12px 10px}
   .camv{top:38px;left:6px;right:6px;flex-direction:row;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.camv button{flex:none;font-size:11px;padding:2px 7px}
   .modes{left:6px;right:6px;bottom:6px;flex-wrap:nowrap;overflow-x:auto;max-width:none;scrollbar-width:none}.modes button{padding:6px 8px;font-size:12px;flex:none}
   header h1 small{display:none}#modeHint{bottom:auto;top:68px;max-width:94%;font-size:11px;padding:3px 8px}.timeline{padding:6px 8px}.rng{grid-template-columns:96px 1fr 54px}}
+  .ptchips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.ptchip{display:flex;align-items:center;gap:4px;padding:3px 6px;border-radius:8px;background:#1b2230;border:1px solid #2b3445;font-size:12px}
+  .ptchip i{width:12px;height:12px;border-radius:3px;display:inline-block}.ptchip button{padding:1px 5px;font-size:11px}.ptlab{position:absolute;pointer-events:none;font:600 11px sans-serif;padding:1px 5px;border-radius:6px;background:rgba(10,12,18,.7);transform:translate(-50%,-50%);white-space:nowrap}
+  .pttab{border-collapse:collapse;font-size:11px;width:100%}.pttab td,.pttab th{border-bottom:1px solid #2a3140;padding:2px 4px;text-align:right}.pttab td:first-child,.pttab th:first-child{text-align:left}
 </style>
 </head>
 <body>
@@ -107,7 +116,7 @@ details.sec>div{padding:2px 12px 10px}
         </div>
         <div class="modes" id="modes">
           <button data-m="view" class="on" title="Xem / chọn (V)">👁 Xem</button><button data-m="fk" title="FK: xoay xương (R)">⟳ FK</button><button data-m="ik" title="IK: kéo đầu chi (G)">✥ IK</button>
-          <button data-m="root" title="Dời gốc / hông (T)">⇕ Gốc</button><button data-m="bone" title="Chỉnh vị trí khớp lúc nghỉ (B)">🦴 Khớp</button><button data-m="paint" title="Cọ vẽ weight (P)">🖌 Cọ</button>
+          <button data-m="root" title="Dời gốc / hông (T)">⇕ Gốc</button><button data-m="bone" title="Chỉnh vị trí khớp lúc nghỉ (B)">🦴 Khớp</button><button data-m="paint" title="Cọ vẽ weight (P)">🖌 Cọ</button><button data-m="shape" title="Sửa hình điều khiển (H)">◇ Hình</button>
           <span class="sep"></span><button id="bUndoV" title="Hoàn tác (Ctrl+Z)">↶</button><button id="bRedoV" title="Làm lại (Ctrl+Y)">↷</button>
         </div>
         <div class="camv" id="camv"><button data-v="front">Trước</button><button data-v="back">Sau</button><button data-v="left">Trái</button><button data-v="right">Phải</button><button data-v="top">Trên</button><button data-v="persp">3D</button><button data-v="ortho">Ortho</button><button data-v="sel">Chọn ⌖</button></div>
@@ -127,7 +136,7 @@ details.sec>div{padding:2px 12px 10px}
   <aside>
     <div class="tabs" id="tabs">
       <button data-t="src" class="on">1 · Nguồn</button><button data-t="rig">2 · Rig đích</button><button data-t="solve">3 · Giải &amp; lọc</button>
-      <button data-t="exp">4 · Xuất</button><button data-t="test">5 · Kiểm thử</button><button data-t="bone">6 · Xương</button><button data-t="skin">7 · Da &amp; weight</button><button data-t="pose">8 · IK / FK</button><button data-t="help">Hướng dẫn</button>
+      <button data-t="exp">4 · Xuất</button><button data-t="test">5 · Kiểm thử</button><button data-t="bone">6 · Xương</button><button data-t="skin">7 · Da &amp; weight</button><button data-t="pose">8 · IK / FK</button><button data-t="def">9 · Định nghĩa · Hình · Remap</button><button data-t="adv">10 · Nâng cao · Auto-Rig</button><button data-t="help">Hướng dẫn</button>
     </div>
     <div class="pane on" id="p-src">
       <h3>Video → điểm khớp (MediaPipe Pose)</h3>
@@ -211,9 +220,13 @@ details.sec>div{padding:2px 12px 10px}
       <div class="row"><button class="btn" id="bTests">Chạy toàn bộ kiểm thử</button><button class="btn sec" id="bTestJson" disabled>Tải báo cáo .json</button></div>
       <div class="prog"><i id="tprog"></i></div>
       <div class="score" id="tScore"></div>
-      <div class="row"><label>Lọc</label><select id="tFilter"><option value="">Tất cả</option><option value="A">A · Toán</option><option value="B">B · Khứ hồi file</option><option value="C">C · Cấu trúc file</option><option value="D">D · Độ chính xác bộ giải</option><option value="E">E · Làm sạch / khoá chân</option><option value="F">F · Bộ tên rig</option><option value="G">G · Clip / file đã xuất</option><option value="H">H · Dựng xương / chibi</option><option value="I">I · Gắn da &amp; weight</option><option value="J">J · IK / FK</option><option value="!">Chỉ WARN + FAIL</option></select></div>
+      <div class="row"><label>Lọc</label><select id="tFilter"><option value="">Tất cả</option><option value="A">A · Toán</option><option value="B">B · Khứ hồi file</option><option value="C">C · Cấu trúc file</option><option value="D">D · Độ chính xác bộ giải</option><option value="E">E · Làm sạch / khoá chân</option><option value="F">F · Bộ tên rig</option><option value="G">G · Clip / file đã xuất</option><option value="H">H · Dựng xương / chibi</option><option value="I">I · Gắn da &amp; weight</option><option value="J">J · IK / FK</option><option value="K">K · Định nghĩa · Hình · Remap</option><option value="L">L · IK/FK mở rộng</option><option value="M">M · Ảnh chụp frame</option><option value="N">N · Nâng cao / Auto-Rig</option><option value="!">Chỉ WARN + FAIL</option></select></div>
       <table id="tTable"></table>
-    </div>
+          <h3>Chụp frame · kiểm thử hình ảnh</h3>
+      <div class="row"><label>Góc chụp</label><select id="capView"><option value="">Như viewport</option><option value="front">Trước</option><option value="left">Bên</option><option value="top">Trên</option><option value="back">Sau</option></select><label>Số frame</label><input type="number" id="capN" value="12" min="2" max="64" style="max-width:70px"></div>
+      <div class="btns"><button class="btn sec" id="bCapOne">📷 Chụp frame hiện tại</button><button class="btn sec" id="bCapSheet">Bảng frame (contact sheet)</button><button class="btn" id="bCapTest">Kiểm thử hình: GLB / FBX / BVH vs gốc</button></div>
+      <div class="gallery" id="capGal"></div>
+</div>
     <div class="pane" id="p-bone">
       <details class="sec" open><summary>Tạo xương theo tỉ lệ (chibi · thấp lùn · người thường)</summary><div>
         <div class="row"><label>Kiểu tỉ lệ</label><select id="bKind"></select></div>
@@ -287,6 +300,28 @@ details.sec>div{padding:2px 12px 10px}
       </div></details>
     </div>
     <div class="pane" id="p-pose">
+      <details class="sec" open><summary>Bộ phận cơ thể · 5 vùng (đầu · thân · tay · chân · phụ kiện)</summary><div>
+        <div class="row"><label><input type="checkbox" id="ptColor"> Tô màu theo bộ phận</label><label><input type="checkbox" id="ptBox"> Hộp bao</label><label><input type="checkbox" id="ptLabel"> Nhãn</label></div>
+        <div id="ptChips" class="ptchips"></div>
+        <div class="row"><button id="ptAll">Hiện tất cả</button><button id="ptStats">Thống kê</button><button id="ptLeak">Kiểm tra rò weight</button><button id="ptFixLeak">Sửa rò weight</button></div>
+        <div class="row"><label>Gán xương đang chọn vào</label><select id="ptAssign"></select><label><input type="checkbox" id="ptKids" checked> cả xương con</label><button id="ptDoAssign">Gán</button></div>
+        <div class="row"><button id="ptExport">Xuất định nghĩa</button><label class="btn">Nhập định nghĩa<input type="file" id="ptImport" accept=".json" hidden></label><button id="ptReset">Tự phân lại</button></div>
+        <div class="note"><b>Animation theo bộ phận</b> — chọn vùng áp dụng:</div>
+        <div id="ptPick" class="row"></div>
+        <div class="row"><label>Clip nguồn B</label><select id="ptClipB"></select><button id="ptMix">Ghép: vùng chọn lấy từ B</button></div>
+        <div class="row"><button id="ptFreeze">Đóng băng (frame đầu)</button><button id="ptRest">Về tư thế nghỉ</button><label>×</label><input id="ptAmp" type="number" step="0.1" value="1.3" min="0" max="3"><button id="ptAmplify">Phóng đại biên độ</button></div>
+        <div class="row"><label>σ</label><input id="ptSig" type="number" step="0.1" value="1.5" min="0.3" max="6"><button id="ptSmooth">Làm mượt vùng</button><button id="ptMirArm">Tay trái → phải (lệch ½ nhịp)</button><button id="ptMirLeg">Chân trái → phải (lệch ½ nhịp)</button></div>
+        <div class="row"><button id="ptAct">Độ hoạt động từng bộ phận</button></div>
+        <div class="note" id="ptOut">Xương được chia theo vai trò → lan xuống xương con → theo tên (tai, tóc, đuôi, cánh, vũ khí, tràng hạt, vạt áo…) → theo vị trí cho rig lạ. Đỉnh mesh thuộc bộ phận có tổng weight lớn nhất.</div>
+      </div></details>
+      <details class="sec" open><summary>Sửa tay (đo theo rigclaude · hòa thượng chuẩn)</summary><div>
+        <div class="row"><button id="bArmMonk">Mở hòa thượng chuẩn</button><button id="bArmMeasure">Đo tay</button></div>
+        <div class="row"><label>Khuỷu (% tay)</label><input id="armRatio" type="number" min="35" max="65" step="1" value="50"><label>Khuỷu gập tối thiểu °</label><input id="armMinBend" type="number" min="0" max="40" step="1" value="8"></div>
+        <div class="row"><label>Làm mượt σ</label><input id="armSmooth" type="number" min="0" max="4" step="0.1" value="1.2"><label>Cổ tay trễ</label><input id="armLag" type="number" min="0" max="0.9" step="0.05" value="0.35"></div>
+        <div class="row"><label><input type="checkbox" id="armElbow" checked> Dời khuỷu + gắn lại da tay</label><label><input type="checkbox" id="armCollide" checked> Đẩy tay khỏi thân</label></div>
+        <div class="row"><button id="bArmFix" class="pri">Sửa tay (rig + mọi clip)</button><button id="bArmSwing">Vung tay theo chân (clip này)</button><button id="bArmShots">Chụp trước / sau</button></div>
+        <div class="note" id="armOut">Đo: quãng đi, rung (hiệu cấp 2), xoắn cổ tay, gập khuỷu θ / bẻ ngang φ, vung vai, xuyên thân (capsule), trễ tay–vai. Ngưỡng giống rigclaude_test.py.</div>
+      </div></details>
       <details class="sec" open><summary>Xương đang chọn · FK</summary><div>
         <div class="row"><label>Xương</label><select id="pBone"></select></div>
         <div class="kv" id="pBoneInfo"></div>
@@ -319,11 +354,142 @@ details.sec>div{padding:2px 12px 10px}
         <div class="btns"><button class="btn sec" id="bPMirror">Lật gương tư thế</button><button class="btn sec" id="bPL2R">Chép trái → phải</button><button class="btn sec" id="bPR2L">Chép phải → trái</button><button class="btn sec" id="bPReset">Cả người về nghỉ</button></div>
         <div class="btns"><button class="btn sec" id="bPKeyAll">Ghi key mọi xương</button><button class="btn sec" id="bPSmooth">Làm mượt clip quanh frame</button></div>
       </div></details>
+      <details class="sec" open><summary>Giới hạn khớp</summary><div>
+        <div class="row"><label><input type="checkbox" id="lOn"> Áp giới hạn khi kéo FK / IK</label></div>
+        <div class="kv" id="lCur"></div>
+        <div class="rng" data-r="lXmin|Gập min (X°)|-180|180|1|-30"></div><div class="rng" data-r="lXmax|Gập max (X°)|-180|180|1|45"></div>
+        <div class="rng" data-r="lYmin|Xoắn min (Y°)|-180|180|1|-35"></div><div class="rng" data-r="lYmax|Xoắn max (Y°)|-180|180|1|35"></div>
+        <div class="rng" data-r="lZmin|Nghiêng min (Z°)|-180|180|1|-30"></div><div class="rng" data-r="lZmax|Nghiêng max (Z°)|-180|180|1|30"></div>
+        <div class="btns"><button class="btn sec" id="bLSet">Đặt giới hạn cho xương chọn (+ đối xứng)</button><button class="btn sec" id="bLFree">Bỏ giới hạn xương chọn</button><button class="btn sec" id="bLReset">Về giới hạn người chuẩn</button></div>
+        <div class="btns"><button class="btn sec" id="bLCheck">Kiểm tra cả clip</button><button class="btn" id="bLClamp">Kẹp cả clip vào giới hạn</button></div>
+        <table id="lReport"></table>
+      </div></details>
+      <details class="sec" open><summary>Động lực phụ (đuôi · tóc · tai · tràng hạt · vạt áo)</summary><div>
+        <div class="note" id="dynInfo">Chuỗi tự nhận theo tên (tail, hair, ear, bead, skirt, cloth, cape, sleeve, ribbon…). Có thể thêm chuỗi từ xương đang chọn.</div>
+        <div class="rng" data-r="dStiff|Độ bám dáng|0.01|1|0.01|0.15"></div>
+        <div class="rng" data-r="dDamp|Giảm chấn|0|0.9|0.01|0.12"></div>
+        <div class="rng" data-r="dGrav|Trọng lực (H/s²)|0|10|0.1|1.5"></div>
+        <div class="btns"><button class="btn sec" id="bDynAdd">+ Chuỗi từ xương chọn</button><button class="btn sec" id="bDynClr">Xoá chuỗi thêm tay</button><button class="btn" id="bDynGo">Nướng động lực vào clip</button></div>
+      </div></details>
+      <details class="sec" open><summary>Trọng tâm &amp; thăng bằng</summary><div>
+        <div class="row"><label><input type="checkbox" id="cOn"> Hiện trọng tâm (COM) + vùng chống đỡ</label></div>
+        <div class="rng" data-r="cHead|Khối đầu × (chibi đầu to)|0.5|6|0.1|1"></div>
+        <div class="note" id="cInfo">—</div>
+      </div></details>
+      <details class="sec" open><summary>Thư viện tư thế</summary><div>
+        <div class="row"><label>Dựng sẵn</label><select id="plPreset"></select><button class="btn sec" id="bPlApply">Áp</button></div>
+        <div class="row"><label>Đã lưu</label><select id="plSaved"></select><button class="btn sec" id="bPlUse">Áp</button><button class="btn sec" id="bPlDel">Xoá</button></div>
+        <div class="row"><input type="text" id="plName" placeholder="Tên tư thế" style="flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px;color:var(--txt)"><button class="btn sec" id="bPlSave">Lưu tư thế frame này</button></div>
+        <div class="btns"><button class="btn sec" id="bPlExport">Xuất thư viện (.json)</button><label class="btn sec" style="cursor:pointer">Nhập thư viện…<input type="file" id="fPl" accept=".json" hidden></label></div>
+      </div></details>
+      <details class="sec" open><summary>Chuyển tiếp &amp; pha trộn</summary><div>
+        <div class="row"><label>Từ frame</label><input type="number" id="tA" value="0" min="0" step="1" style="max-width:80px"><label>đến</label><input type="number" id="tB" value="30" min="0" step="1" style="max-width:80px"><select id="tEase"><option value="smooth">Mượt</option><option value="linear">Đều</option><option value="in">Nhanh dần</option><option value="out">Chậm dần</option></select></div>
+        <div class="btns"><button class="btn sec" id="bTA">A = frame hiện tại</button><button class="btn sec" id="bTB">B = frame hiện tại</button><button class="btn" id="bTFill">Nội suy các frame giữa A → B</button></div>
+        <div class="rng" data-r="tMix|Pha A ↔ B vào frame này|0|1|0.01|0.5"></div>
+        <button class="btn sec" id="bTMix">Ghi tư thế pha vào frame hiện tại</button>
+      </div></details>
       <details class="sec" open><summary>Hiển thị viewport</summary><div>
         <div class="row"><label>Kiểu xương</label><select id="vBone"><option value="octa">Bát diện</option><option value="line">Đường</option></select></div>
         <div class="row"><label><input type="checkbox" id="vAxes"> Trục xương</label><label><input type="checkbox" id="vDots" checked> Chấm khớp</label><label><input type="checkbox" id="vTrail"> Quỹ đạo xương chọn</label></div>
         <div class="row"><label><input type="checkbox" id="vOnion"> Bóng ma (onion skin)</label><input type="number" id="vOnionStep" value="5" min="1" max="60" style="max-width:70px"><span class="mono">frame / bước</span></div>
         <div class="note">Phím tắt: <span class="k">V</span> xem · <span class="k">R</span> FK · <span class="k">G</span> IK · <span class="k">T</span> gốc · <span class="k">B</span> khớp · <span class="k">P</span> cọ · <span class="k">F</span> căn vào xương chọn · <span class="k">M</span> lật gương · <span class="k">K</span> key · <span class="k">Ctrl+Z / Ctrl+Y</span> · <span class="k">1–6</span> góc nhìn · <span class="k">Del</span> xương về nghỉ</div>
+      </div></details>
+    </div>
+    <div class="pane" id="p-def">
+      <details class="sec" open><summary>Định nghĩa rig (vài cú chạm)</summary><div>
+        <div class="note">Chạm 1 ô vai trò → chạm khớp trong viewport (hoặc danh sách xương) để gán. Bật đối xứng: gán bên trái tự gán bên phải theo tên. Xanh = đã gán · đỏ = thiếu (bắt buộc) · xám = tuỳ chọn.</div>
+        <div class="bodymap" id="bodyMap"></div>
+        <div class="row"><label><input type="checkbox" id="dMirror" checked> Tự gán bên đối xứng</label><span class="pill" id="dArmed" style="display:none"></span></div>
+        <div class="btns"><button class="btn sec" id="bDefAuto">Tự nhận lại (theo tên)</button><button class="btn sec" id="bDefClear">Bỏ gán ô đang chọn</button><button class="btn" id="bDefCheck">Kiểm tra định nghĩa</button></div>
+        <div class="btns"><button class="btn sec" id="bDefSave">Lưu định nghĩa (.json)</button><label class="btn sec" style="cursor:pointer">Mở định nghĩa…<input type="file" id="fDef" accept=".json" hidden></label><button class="btn sec" id="bDefApply">Giải lại mocap theo định nghĩa</button></div>
+        <table id="defIssues"></table>
+      </div></details>
+      <details class="sec" open><summary>Hình điều khiển xương (bone shapes) · tự đối xứng</summary><div>
+        <div class="row"><label><input type="checkbox" id="sShow" checked> Hiện hình điều khiển</label><label><input type="checkbox" id="shMirror" checked> Tự động đối xứng</label></div>
+        <div class="row"><label>Xương</label><span class="mono" id="sBone">— chạm xương hoặc hình —</span></div>
+        <div class="row"><label>Kiểu hình</label><select id="sType"></select></div>
+        <div class="rng" data-r="sSize|Cỡ (× chiều cao)|0.003|0.4|0.001|0.05"></div>
+        <div class="rng" data-r="sAlong|Vị trí dọc xương|-0.5|1.5|0.01|0.5"></div>
+        <div class="rng" data-r="sOX|Lệch X|-0.3|0.3|0.002|0"></div>
+        <div class="rng" data-r="sOY|Lệch Y|-0.3|0.3|0.002|0"></div>
+        <div class="rng" data-r="sOZ|Lệch Z|-0.3|0.3|0.002|0"></div>
+        <div class="rng" data-r="sRX|Xoay X (°)|-180|180|1|0"></div>
+        <div class="rng" data-r="sRY|Xoay Y (°)|-180|180|1|0"></div>
+        <div class="rng" data-r="sRZ|Xoay Z (°)|-180|180|1|0"></div>
+        <div class="row"><label>Màu</label><input type="color" id="sColor" value="#40b3ff"><label><input type="checkbox" id="sHide"> Ẩn hình này</label></div>
+        <div class="btns"><button class="btn sec" id="bShAuto">Tạo lại hình tự động</button><button class="btn sec" id="bShMirL">Đối xứng tất cả trái → phải</button><button class="btn sec" id="bShMirR">phải → trái</button><button class="btn sec" id="bShBig">Tất cả ×1.2</button><button class="btn sec" id="bShSmall">Tất cả ×0.83</button></div>
+        <div class="note">Chế độ <b>◇ Hình</b> trên viewport: kéo ngang = đổi cỡ · Shift + kéo = dời hình · chạm hình = chọn xương. Hình lưu kèm định nghĩa rig (.json).</div>
+      </div></details>
+      <details class="sec" open><summary>Remap animation giữa các rig</summary><div>
+        <label class="file">📂 Nguồn: BVH / FBX / GLB có animation<input type="file" id="fRemap" accept=".bvh,.fbx,.glb" hidden></label>
+        <div class="btns"><button class="btn sec" id="bRmCur">Lấy rig + clip hiện tại làm nguồn</button></div>
+        <div class="row"><label>Clip nguồn</label><select id="rmClip"></select></div>
+        <div class="row"><label>Gốc (root)</label><select id="rmRoot"><option value="scale">Theo chiều cao hông</option><option value="inplace">Tại chỗ</option><option value="none">Không dời</option></select></div>
+        <div class="row"><label><input type="checkbox" id="rmAlign" checked> Căn hướng xương nghỉ (T ↔ A-pose)</label><label><input type="checkbox" id="rmMirror"> Lật gương</label></div>
+        <div class="btns"><button class="btn sec" id="bRmAuto">Tự ghép xương</button><button class="btn sec" id="bRmMirMap">Đảo trái/phải trong bảng</button><button class="btn sec" id="bRmSave">Lưu bảng (.json)</button><label class="btn sec" style="cursor:pointer">Mở bảng…<input type="file" id="fRmMap" accept=".json" hidden></label></div>
+        <button class="btn big ok" id="bRmGo" disabled>Remap → clip mới trên rig đích</button>
+        <div class="note" id="rmInfo">Chưa có nguồn.</div>
+        <div class="bonelist" id="rmTable" style="max-height:260px"></div>
+      </div></details>
+      <details class="sec" open><summary>Đổi tên xương rig đích</summary><div>
+        <div class="row"><label>Theo chuẩn</label><select id="rnPreset"></select></div>
+        <div class="btns"><button class="btn" id="bRename">Đổi tên theo định nghĩa</button><button class="btn sec" id="bStrip">Bỏ tiền tố (mixamorig: …)</button></div>
+        <div class="note" id="rnInfo">Đổi tên dựa trên định nghĩa rig (vai trò) + nhận dạng ngón tay / đuôi / tóc / tai; đuôi “_End” giữ cho xương mút.</div>
+      </div></details>
+    </div>
+    <div class="pane" id="p-adv">
+      <details class="sec" open><summary>Auto-Rig tự động (tối ưu thể tích, chạy offline)</summary><div>
+        <div class="note">Không phải mô hình AI tải từ mạng: thuật toán voxel hoá mesh → bản đồ độ sâu trong thân → thử mọi kiểu tỉ lệ × 4 hướng nhìn (chọn hướng + kiểu) → thấy rõ 2 chân thì đo trực tiếp, áo choàng / váy thì theo kiểu mẫu → (tuỳ chọn) tinh chỉnh 14 tham số → gắn da → thử uốn. Mở mesh ở tab 6 (“Mở mesh GLB/FBX/OBJ”) hoặc dùng mesh của rig đích.</div>
+        <div class="row"><label>Kiểu tỉ lệ</label><select id="arKind"><option value="">Tự chọn (thử tất cả)</option></select></div>
+        <div class="row"><label>Hướng nhìn</label><select id="arYaw"><option value="">Tự dò (4 hướng)</option><option value="0">+Z</option><option value="180">−Z</option><option value="90">+X</option><option value="-90">−X</option></select></div>
+        <div class="row"><label>Bộ tên</label><select id="arNames"></select><label><input type="checkbox" id="arFingers"> Ngón tay</label></div>
+        <div class="rng" data-r="arRes|Độ phân giải voxel|24|96|4|56"></div>
+        <div class="rng" data-r="arIt|Vòng tối ưu|1|16|1|6"></div>
+        <div class="row"><label><input type="checkbox" id="arRefine"> Tinh chỉnh thêm theo thể tích (thử nghiệm)</label></div>
+        <button class="btn big ok" id="bAutoRig">⚡ Auto-Rig: tạo xương + gắn da tự động</button>
+        <div class="note mono" id="arLog"></div>
+      </div></details>
+      <details class="sec" open><summary>Smart Rig · phân tích &amp; sửa tự động</summary><div>
+        <div class="btns"><button class="btn" id="bSmartScan">Quét rig đích</button><button class="btn ok" id="bSmartFix">Sửa tất cả lỗi</button><button class="btn sec" id="bSmartT">Tư thế nghỉ → T-pose</button><button class="btn sec" id="bSmartOrient">Chuẩn hoá trục xương</button></div>
+        <table id="smartTbl"></table>
+      </div></details>
+      <details class="sec" open><summary>Preset rig</summary><div>
+        <div class="row"><label>Preset</label><select id="rpSel"></select><button class="btn" id="bRpBuild">Dựng</button></div>
+        <div class="row"><label><input type="checkbox" id="rpMesh" checked> Kèm thân ma-nơ-canh + gắn da</label></div>
+        <div class="note" id="rpInfo"></div>
+        <div class="row"><input type="text" id="rpName" placeholder="Tên preset của bạn" style="flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px;color:var(--txt)"><button class="btn sec" id="bRpSave">Lưu cấu hình hiện tại</button></div>
+        <div class="btns"><button class="btn sec" id="bRpExport">Xuất preset (.json)</button><label class="btn sec" style="cursor:pointer">Nhập preset…<input type="file" id="fRp" accept=".json" hidden></label></div>
+      </div></details>
+      <details class="sec" open><summary>Module xương (lắp thêm vào rig đích)</summary><div>
+        <div class="row"><label>Module</label><select id="mdType"></select></div>
+        <div class="rng" data-r="mdCount|Số xương|1|12|1|4"></div>
+        <div class="rng" data-r="mdLen|Chiều dài (× chiều cao)|0.03|1.5|0.01|0.4"></div>
+        <div class="rng" data-r="mdChains|Số chuỗi (váy / áo choàng)|1|16|1|6"></div>
+        <div class="row"><label>Bên (đạo cụ)</label><select id="mdSide"><option value="R">Phải</option><option value="L">Trái</option></select><input type="text" id="mdName" placeholder="Tên chuỗi tuỳ ý" style="flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px;color:var(--txt)"></div>
+        <div class="row"><label><input type="checkbox" id="mdRebind" checked> Gắn lại da sau khi thêm</label></div>
+        <div class="btns"><button class="btn ok" id="bMdAdd">+ Thêm module</button><button class="btn sec" id="bMdDel">Xoá xương chọn (cả nhánh)</button></div>
+        <div class="note" id="mdInfo"></div>
+      </div></details>
+      <details class="sec" open><summary>Ràng buộc (constraints) · xem sống + nướng</summary><div>
+        <div class="row"><label>Loại</label><select id="csType"></select></div>
+        <div class="row"><label>Xương nguồn / đích</label><select id="csSrc"></select></div>
+        <div class="row"><label><input type="checkbox" id="csMirror"> Lật gương (chép xoay)</label></div>
+        <div class="note">Xương chịu ràng buộc = xương đang chọn. “Nhìn theo / chép vị trí” không chọn xương đích thì dùng điểm trước mặt nhân vật.</div>
+        <div class="btns"><button class="btn sec" id="bCsAdd">+ Thêm ràng buộc</button><button class="btn sec" id="bCsTwist">+ Ràng buộc xoắn cho xương xoắn</button><button class="btn sec" id="bCsFloor">+ Chân không xuyên sàn</button></div>
+        <table class="iktab" id="csTable"></table>
+        <div class="btns"><button class="btn" id="bCsBake">Nướng vào clip</button><button class="btn sec" id="bCsClear">Xoá hết</button></div>
+      </div></details>
+      <details class="sec" open><summary>Retarget hàng loạt + IK sau remap</summary><div>
+        <div class="note">Dùng nguồn &amp; bảng ghép ở tab 9. Remap tất cả clip nguồn sang rig đích, tuỳ chọn khoá chân bằng IK (tự phát hiện chạm đất) và kẹp giới hạn khớp.</div>
+        <div class="row"><label><input type="checkbox" id="rbLock" checked> Khoá chân sau remap</label><label><input type="checkbox" id="rbLimit"> Kẹp giới hạn khớp</label><label><input type="checkbox" id="rbFloor" checked> Không xuyên sàn</label></div>
+        <button class="btn ok" id="bRbGo">Remap tất cả clip → thêm vào danh sách clip</button>
+        <div class="note" id="rbInfo"></div>
+      </div></details>
+      <details class="sec" open><summary>IK: lăn bàn chân (gót / mũi)</summary><div>
+        <div class="rng" data-r="frL|Lăn chân trái (°)|-60|60|1|0"></div>
+        <div class="rng" data-r="frR|Lăn chân phải (°)|-60|60|1|0"></div>
+        <div class="note">Âm = xoay quanh gót (nhấc mũi), dương = nhón quanh mũi chân; chân giữ bằng IK 2 xương, áp vào frame hiện tại theo phạm vi ở tab 8.</div>
+        <button class="btn sec" id="bFrApply">Áp lăn chân vào frame này</button>
       </div></details>
     </div>
     <div class="pane" id="p-help">
@@ -343,6 +509,24 @@ Gắn da: mesh về world lúc nghỉ, IBM_j = (World_j nghỉ)⁻¹  ⇒ đỉn
 IK 2 xương: d = |T−A| (kẹp ≤ l1+l2),  x = (l1² − l2² + d²) / 2d,  h = √(l1² − x²),  K = A + x·û + h·p̂  (p̂ = cực ⟂ û)
 FABRIK: lùi (đặt mút = T, kéo về gốc) / tiến (đặt gốc, kéo ra) đến khi |mút − T| &lt; ε, rồi xoay từng xương theo hướng mới
 Lớp bù cả clip: q'_k = Δ·q_k,  Δ = q_mới·q_cũ⁻¹ ;  pha mềm: q'_k = slerp(q_k, Δ·q_k, smoothstep(1 − |k−k₀|/(N+1)))</div>
+      <h3>Định nghĩa rig · hình điều khiển · remap · IK/FK mở rộng</h3>
+      <div class="note"><b>F. Mẫu nhân vật:</b> tab 6 → kiểu “Mẫu: Hòa thượng chibi” (tỉ lệ lấy từ rig hoathuong2: 2.7 đầu, vai rộng, đầu ngả sau). Mesh chibi tương tự: “Đo mesh” rồi chọn kiểu mẫu → bộ khớp theo mẫu (co giãn + đặt tâm theo 2 bàn chân), chính xác hơn tự đo khi nhân vật mặc áo choàng / có râu.<br>
+      <b>G. Định nghĩa rig:</b> tab 9 → chạm ô vai trò → chạm khớp (tự gán bên đối xứng) → “Kiểm tra” (trùng xương, sai cây, đảo trái/phải, T/A-pose) → lưu .json. Mọi chức năng (giải mocap, IK, remap, gắn da) dùng định nghĩa này.<br>
+      <b>H. Hình điều khiển:</b> 16 kiểu hình, sửa cỡ / vị trí / lệch / xoay / màu, tự đối xứng sang bên kia; chế độ <b>◇ Hình</b>: kéo ngang đổi cỡ, Shift + kéo dời hình; chạm hình để chọn xương ở mọi chế độ.<br>
+      <b>I. Remap:</b> mở BVH/FBX/GLB nguồn (hoặc lấy rig + clip hiện tại) → đổi rig đích → tự ghép xương (vai trò, 5 ngón, đuôi/tóc/tai, tên) → sửa từng dòng → Remap. Căn hướng xương nghỉ (T ↔ A-pose), root theo chiều cao hông / tại chỗ, lật gương. Đổi tên cả rig theo chuẩn Mixamo / Tripo / Unreal / BVH.<br>
+      <b>J. IK/FK thêm:</b> giới hạn khớp (gập / xoắn / nghiêng theo khung xương, đối xứng, kẹp cả clip), động lực phụ (đuôi, tóc, tai, tràng hạt, vạt áo), trọng tâm + vùng chống đỡ, 12 tư thế dựng sẵn theo IK (chắp tay, ngồi thiền…), thư viện tư thế, nội suy A → B.</div>
+      <div class="formula">Khung xương (bone frame): Y = hướng tới xương con chính, Z = hướng nhìn chiếu ⟂ Y, X = Y × Z
+Hình bên phải = gương hình bên trái:  lệch (−x, y, z),  xoay Euler (a, −b, −c),  lật trục X cục bộ của hình
+Remap: W_đích = P_nguồn · Q · R0_đích,  P_nguồn = R_nguồn(k) · R0_nguồnᵀ,  Q = quay(hướng xương nghỉ đích → hướng nghỉ nguồn)
+Root: hông_đích = hông_nghỉ_đích + (hông_nguồn − hông_nghỉ_nguồn) × (cao hông đích / cao hông nguồn)
+Giới hạn: Euler XYZ của R_nghỉ⁻¹·R trong khung xương, kẹp [min, max] từng trục
+Động lực: x ← x + (1−giảm chấn)·v + g·dt² + độ bám·(x_hoạt hình − x), rồi giữ độ dài xương, quay xương theo hướng mới</div>
+      <h3>Nâng cao: Auto-Rig · Smart Rig · preset · module · ràng buộc · chụp frame</h3>
+      <div class="note"><b>K. Auto-Rig (tab 10):</b> mở mesh ở tab 6 → “⚡ Auto-Rig”. Thuật toán chạy offline (không gọi AI ngoài): voxel hoá mesh → độ sâu trong thân → dò hướng nhìn (thể tích + bàn chân) và kiểu tỉ lệ → thấy 2 chân thì đo trực tiếp, áo choàng thì theo kiểu mẫu → gắn da → thử uốn. Tuỳ chọn tinh chỉnh thêm theo thể tích (thử nghiệm).<br>
+      <b>L. Smart Rig:</b> quét &amp; sửa: Z-up / lộn ngược, cm → m, nhìn −Z, tên trùng / ký tự lạ, xương dài 0, thiếu xương mút, weight lệch / đỉnh trống; tuỳ chọn A → T-pose và chuẩn hoá trục xương (xoay nghỉ = 0) — đều giữ nguyên mesh + animation.<br>
+      <b>M. Preset &amp; module:</b> 11 preset (Mixamo, Tripo, Unreal 5 có root + xoắn + IK bones, Unity, chibi game, hòa thượng + tràng hạt + vạt cà sa, thú chibi, thiên thần, chiến binh, dwarf, trẻ em) + lưu preset của bạn; 14 module lắp thêm (đuôi, cánh, áo choàng, váy, tóc, tai, ăng-ten, mắt + hàm, tràng hạt, vũ khí, xương xoắn, IK bones, root, chuỗi tuỳ ý), xoá nhánh xương.<br>
+      <b>N. Ràng buộc:</b> nhìn theo, chép xoay (có lật gương), không xuyên sàn, gắn theo xương (chuyển vũ khí sang tay kia), phân bố xoắn, chép vị trí — xem sống, tự nướng khi xuất. Lăn bàn chân quanh gót / mũi. Remap hàng loạt + khoá chân + kẹp giới hạn.<br>
+      <b>O. Chụp frame (tab 5):</b> chụp frame PNG, bảng frame (contact sheet), “Kiểm thử hình”: xuất GLB / FBX / BVH trong bộ nhớ → đọc lại → so bóng mesh (IoU) từng frame với camera cố định + so vị trí khớp BVH chiếu lên màn hình; ảnh đỏ / xanh / trắng cho thấy chỗ lệch.</div>
       <h3>Công thức chính</h3>
       <div class="formula">Đổi trục MediaPipe → glTF:  X = x,  Y = −y,  Z = −z   (nhân vật nhìn +Z, trái = +X)
 

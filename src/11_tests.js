@@ -6,6 +6,10 @@
    G. Chất lượng clip hiện tại + so khớp file đã xuất với clip gốc
    H. Bộ tạo xương theo tỉ lệ (chibi / lùn / người thường), đo mesh → khớp xương
    I. Gắn da + weight (nhiệt / bao / cứng, tách trái-phải, đầu cứng, làm mượt, đối xứng, cọ, khứ hồi GLB/FBX)
+   K. Định nghĩa rig, hình điều khiển tự đối xứng, remap, đổi tên, mẫu hòa thượng chibi
+   M. Chụp frame + so khớp hình (bóng mesh GLB/FBX, khớp BVH, tất định, độ nhạy)
+   N. Preset rig, module, Smart Rig, ràng buộc, lăn chân, Auto-Rig
+   L. IK / FK mở rộng: giới hạn khớp, động lực phụ, trọng tâm, tư thế dựng sẵn, nội suy
    J. IK / FK (2 xương, FABRIK, CCD, nhìn theo, Euler, gương, lan sửa đổi, hoàn tác, lớp IK sống + nướng)
    =================================================================================== */
 const TESTS = (() => {
@@ -227,6 +231,170 @@ const TESTS = (() => {
     }
     progress(0.99);
   }
+  /* ===================== K · L: định nghĩa rig, hình điều khiển, remap, IK/FK mở rộng ===================== */
+  async function runCtrl(rows, progress = () => {}) {
+    const posR = (sc, j) => M.m4pos(SK.worldRest(sc)[j]);
+    // --- mẫu hòa thượng chibi
+    { const p = RIG.defaults('monk'), sc = RIG.build(p, 'mixamo', true), R = SK.roles(sc); const q = RIG.extract(sc); const keys = ['heads', 'leg', 'arm', 'sh', 'hip', 'shDrop', 'armSplit', 'legSplit'];
+      const err = Math.max(...keys.map(k => Math.abs((q[k] - p[k]) / (Math.abs(p[k]) || 1)))); rows.push(row('K', 'Mẫu hòa thượng chibi: dựng → trích tỉ lệ lại khớp', err < 0.03 && Object.keys(R).length >= 19 ? 'PASS' : 'FAIL', (err * 100).toFixed(2) + '% lệch lớn nhất', keys.map(k => `${k} ${q[k].toFixed(3)}`).join(' · ')));
+      const raw = SK.newScene('raw'); raw.meshes = sc.meshes.map(m => ({ ...m, jnt: new Uint16Array(m.jnt.length), wgt: new Float32Array(m.wgt.length) })); const { params: f } = RIG.fitTemplate(raw, 'monk'); const sk = RIG.build(f, 'mixamo', false); const R2 = SK.roles(sk);
+      let e = 0, n = 0; for (const r of Object.keys(R)) if (R2[r] != null) { e += M.dist(posR(sc, R[r]), posR(sk, R2[r])); n++; } rows.push(row('K', 'Khớp mesh theo kiểu mẫu (co giãn + tâm theo bàn chân)', e / n < 0.03 * p.H ? 'PASS' : 'WARN', ((e / n) / p.H * 100).toFixed(2) + '% chiều cao', n + ' khớp')); }
+    // --- định nghĩa rig
+    { const sc = RIG.build(RIG.defaults('chibi3'), 'mixamo', false), R0 = SK.roles(sc); const wrong = R0.lowerarm_L; CTRL.assign(sc, 'hand_L', wrong, true); const R1 = SK.roles(sc);
+      rows.push(row('K', 'Gán vai trò bằng tay (đè lên tự nhận) + tự gán bên đối xứng', R1.hand_L === wrong && R1.hand_R === R0.lowerarm_R ? 'PASS' : 'FAIL', `${sc.nodes[R1.hand_L].name} / ${sc.nodes[R1.hand_R].name}`));
+      const iss = CTRL.validate(sc); rows.push(row('K', 'Kiểm tra định nghĩa phát hiện xương trùng vai trò', iss.some(i => i[0] !== 'PASS' && /gán cho cả/.test(i[1])) ? 'PASS' : 'FAIL', iss.filter(i => i[0] !== 'INFO').length + ' mục'));
+      CTRL.assign(sc, 'upperleg_L', R0.upperleg_R, false); CTRL.assign(sc, 'upperleg_R', R0.upperleg_L, false); const iss2 = CTRL.validate(sc);
+      rows.push(row('K', 'Kiểm tra định nghĩa phát hiện chân trái/phải bị đảo', iss2.some(i => i[0] === 'FAIL' && /sai bên/.test(i[1])) ? 'PASS' : 'FAIL', iss2.filter(i => i[0] === 'FAIL').length + ' lỗi'));
+      CTRL.resetDef(sc); const def0 = CTRL.exportDef(sc); CTRL.assign(sc, 'chest', R0.spine, false); const def = CTRL.exportDef(sc);
+      const sc2 = RIG.build(RIG.defaults('chibi3'), 'mixamo', false); for (const j of sc2.joints) sc2.nodes[j].name = sc2.nodes[j].name.replace('mixamorig:', 'MyRig_'); const r = CTRL.importDef(sc2, JSON.parse(JSON.stringify(def)));
+      rows.push(row('K', 'Lưu / mở định nghĩa (.json), khớp tên khác tiền tố', r.miss.length === 0 && SK.roles(sc2).chest === sc2.joints[sc.joints.indexOf(R0.spine)] && CTRL.validate(sc2).some(i => i[0] === 'PASS' || i[0] === 'WARN') ? 'PASS' : 'FAIL', r.roles + ' vai trò', r.miss.join(','))); }
+    // --- hình điều khiển
+    { const p = RIG.defaults('chibi25'); p.fingers = true; p.tail = 3; const sc = RIG.build(p, 'tripo', false), R = SK.roles(sc); const sh = CTRL.ensureShapes(sc);
+      rows.push(row('K', 'Hình điều khiển tự động cho mọi xương (trừ xương mút)', Object.keys(sh).length >= sc.joints.length - 14 ? 'PASS' : 'FAIL', Object.keys(sh).length + ' / ' + sc.joints.length));
+      const j = R.lowerarm_L, s = { type: 'arrow', size: 0.07, along: 0.3, off: [0.05, 0.02, -0.03], rot: [20, 35, -40], color: [0.25, 0.7, 1] }; const mn = CTRL.setShape(sc, j, s, true); const ms = sc.shapes[mn];
+      rows.push(row('K', 'Sửa hình tự đối xứng: lệch X đổi dấu, xoay (a, −b, −c), đổi màu bên', mn && ms.off[0] === -0.05 && ms.off[1] === 0.02 && ms.rot[0] === 20 && ms.rot[1] === -35 && ms.rot[2] === 40 && ms.color[0] > ms.color[2] ? 'PASS' : 'FAIL', mn || 'không thấy bên kia'));
+      const W = SK.worldRest(sc), lat = M.norm(M.cross([0, 1, 0], POSE.frontOf(sc))), hp = posR(sc, R.hips); const ref = q => M.sub(q, M.scl(lat, 2 * M.dot(M.sub(q, hp), lat)));
+      let worst = 0; for (const r of ['lowerarm_L', 'hand_L', 'foot_L', 'upperleg_L', 'shoulder_L']) { const jl = R[r], jr = R[r.replace('_L', '_R')]; CTRL.setShape(sc, jl, { ...sc.shapes[sc.nodes[jl].name], off: [0.03, -0.01, 0.02], rot: [15, 25, 35] }, true);
+        const A = CTRL.shapeLines(sc, jl, sc.shapes[sc.nodes[jl].name], W).flat().map(ref), B = CTRL.shapeLines(sc, jr, sc.shapes[sc.nodes[jr].name], W).flat();
+        for (const a of A) { let d = 1e9; for (const b of B) d = Math.min(d, M.dist(a, b)); worst = Math.max(worst, d); } }
+      rows.push(row('K', 'Hình 2 bên là ảnh gương chính xác trong không gian (5 cặp xương)', worst < 1e-6 ? 'PASS' : 'FAIL', (worst * 1000).toExponential(2) + ' mm'));
+      const pose = POSE.fromRest(sc); POSE.rotateWorld(pose, R.lowerarm_L, [0, 1, 0], -1); const Wp = POSE.world(pose); const L0 = CTRL.shapeLines(sc, R.hand_L, sc.shapes[sc.nodes[R.hand_L].name], W), L1 = CTRL.shapeLines(sc, R.hand_L, sc.shapes[sc.nodes[R.hand_L].name], Wp);
+      const rel = (L, W) => M.dist(L[0][0], M.m4pos(W[R.hand_L])); rows.push(row('K', 'Hình đi theo xương khi tạo dáng (giữ khoảng cách tới khớp)', Math.abs(rel(L0, W) - rel(L1, Wp)) < 1e-9 && M.dist(L0[0][0], L1[0][0]) > 0.01 ? 'PASS' : 'FAIL', Math.abs(rel(L0, W) - rel(L1, Wp)).toExponential(1)));
+      const pr = q => [q[0] * 1000, -q[1] * 1000, 1]; const tgtL = CTRL.shapeLines(sc, R.upperleg_R, sc.shapes[sc.nodes[R.upperleg_R].name], W)[3][0]; const pp = pr(tgtL); const got = CTRL.pickShape(sc, W, pp[0] + 2, pp[1] + 1, 6, pr);
+      rows.push(row('K', 'Chạm vào hình → chọn đúng xương', got === R.upperleg_R ? 'PASS' : 'FAIL', got != null ? sc.nodes[got].name : 'không trúng'));
+      const ex = CTRL.exportDef(sc), sc2 = RIG.build(p, 'tripo', false); CTRL.importDef(sc2, JSON.parse(JSON.stringify(ex))); rows.push(row('K', 'Hình điều khiển lưu cùng định nghĩa và mở lại', JSON.stringify(sc2.shapes[sc2.nodes[R.lowerarm_L].name]) === JSON.stringify(sc.shapes[sc.nodes[R.lowerarm_L].name]) ? 'PASS' : 'FAIL', Object.keys(sc2.shapes).length + ' hình')); }
+    progress(0.995);
+    // --- remap
+    { const src = SK.buildSkeleton('mixamo', 1.78, true); const tk = MOCAP.synth('kick', { seed: 6 }); MOCAP.clean(tk, {}); const an = SOLVE.solve(src, tk, { root: 'feet' }).anim; src.anims = [an];
+      const self = CTRL.retarget(src, an, src, CTRL.autoMap(src, src), {}); let e = 0; for (const k of [0, 15, 40]) { const A = SK.worldAt(src, an, k), B = SK.worldAt(src, self.anim, k); for (const j of src.joints) e = Math.max(e, M.dist(M.m4pos(A[j]), M.m4pos(B[j]))); }
+      rows.push(row('K', 'Remap rig → chính nó = giữ nguyên', e < 1e-6 ? 'PASS' : 'FAIL', (e * 1000).toExponential(2) + ' mm'));
+      const dirErr = (s, sa, t, ta, ks, mir) => { const Rs = SK.roles(s), Rt = SK.roles(t); let w = 0; const lat = [1, 0, 0];
+        for (const k of ks) { const Ws = SK.worldAt(s, sa, k), Wt = SK.worldAt(t, ta, k); for (const [a, b] of [['upperarm_L', 'lowerarm_L'], ['lowerarm_L', 'hand_L'], ['upperarm_R', 'lowerarm_R'], ['upperleg_L', 'lowerleg_L'], ['lowerleg_R', 'foot_R'], ['neck', 'head']]) {
+          const [sa_, sb_] = mir ? [a.replace(/_L$/, '_X').replace(/_R$/, '_L').replace(/_X$/, '_R'), b.replace(/_L$/, '_X').replace(/_R$/, '_L').replace(/_X$/, '_R')] : [a, b];
+          let ds = M.norm(M.sub(M.m4pos(Ws[Rs[sb_]]), M.m4pos(Ws[Rs[sa_]]))); if (mir) ds = M.sub(ds, M.scl(lat, 2 * M.dot(ds, lat))); const dt = M.norm(M.sub(M.m4pos(Wt[Rt[b]]), M.m4pos(Wt[Rt[a]]))); w = Math.max(w, Math.acos(M.clamp(M.dot(ds, dt), -1, 1)) * M.R2D); } } return w; };
+      for (const [kind, preset, ang] of [['chibi2', 'tripo', 0], ['dwarf', 'unreal', 45], ['monk', 'bvh', 0]]) { const p = RIG.defaults(kind); p.armAngle = ang; p.fingers = true; const t = RIG.build(p, preset, false); const map = CTRL.autoMap(src, t);
+        const r = CTRL.retarget(src, an, t, map, {}); const w = dirErr(src, an, t, r.anim, [5, 20, 35, 50]); const Rs = SK.roles(src), Rt = SK.roles(t); const ratio = (posR(t, Rt.hips)[1]) / (posR(src, Rs.hips)[1]);
+        rows.push(row('K', `Remap Mixamo → ${RIG.PROPS[kind].label} (${preset}${ang ? ', A-pose ' + ang + '°' : ''}): hướng xương khớp nguồn`, w < 0.5 ? 'PASS' : w < 3 ? 'WARN' : 'FAIL', w.toFixed(3) + '°', `${Object.keys(map).length}/${t.joints.length} xương ghép · root ×${r.scale.toFixed(3)} (cao hông ×${ratio.toFixed(3)})`)); }
+      { const t = RIG.build(RIG.defaults('chibi3'), 'mixamo', false); const r = CTRL.retarget(src, an, t, CTRL.mirrorMapping(src, CTRL.autoMap(src, t)), { mirror: true }); const w = dirErr(src, an, t, r.anim, [10, 30], true);
+        rows.push(row('K', 'Remap lật gương: tay/chân trái đích theo bên phải nguồn (phản chiếu)', w < 0.5 ? 'PASS' : 'FAIL', w.toFixed(3) + '°')); }
+      { const t = RIG.build(RIG.defaults('normal'), 'unreal', false); const r = CTRL.retarget(src, an, t, CTRL.autoMap(src, t), { align: false }); const r2 = CTRL.retarget(src, an, t, CTRL.autoMap(src, t), { root: 'inplace' });
+        const Rt = SK.roles(t); let drift = 0; for (let k = 0; k < r2.anim.n; k++) { const h = M.m4pos(SK.worldAt(t, r2.anim, k)[Rt.hips]); drift = Math.max(drift, Math.hypot(h[0] - posR(t, Rt.hips)[0], h[2] - posR(t, Rt.hips)[2])); }
+        rows.push(row('K', 'Remap gốc “tại chỗ”: hông không trôi ngang', drift < 1e-6 ? 'PASS' : 'FAIL', (drift * 1000).toExponential(2) + ' mm')); }
+      { const bvh = BVH.parse(BVH.write(src, an, { scale: 100 })); const t = RIG.build(RIG.defaults('chibi25'), 'tripo', false); const map = CTRL.autoMap(bvh, t); const r = CTRL.retarget(bvh, bvh.anims[0], t, map, {}); let nan = 0; for (const [, tr] of r.anim.tracks) for (const v of tr.r) if (!Number.isFinite(v)) nan++;
+        const w = dirErr(bvh, bvh.anims[0], t, r.anim, [10, 30]); rows.push(row('K', 'Remap từ file BVH (cm) sang rig Tripo chibi', nan === 0 && w < 1 ? 'PASS' : 'FAIL', w.toFixed(3) + '°', `${Object.keys(map).length} xương ghép · ${nan} NaN`)); }
+      { const p = RIG.defaults('normal'); p.fingers = true; const a = RIG.build(p, 'mixamo', false), b = RIG.build(p, 'unreal', false); const map = CTRL.autoMap(a, b); const fing = b.joints.filter(j => /(thumb|index|middle|ring|pinky)/i.test(b.nodes[j].name));
+        const okF = fing.filter(j => map[b.nodes[j].name]).length; rows.push(row('K', 'Tự ghép xương Mixamo ↔ Unreal kể cả 5 ngón', okF >= fing.length - 10 && Object.keys(map).length >= b.joints.length - 12 ? 'PASS' : 'FAIL', `${Object.keys(map).length}/${b.joints.length} · ngón ${okF}/${fing.length}`)); } }
+    // --- đổi tên
+    { const p = RIG.defaults('chibi2'); p.fingers = true; p.tail = 2; const sc = RIG.build(p, 'unreal', false); const L = CTRL.renameRig(sc, 'mixamo'); const R = SK.roles(sc); const names = sc.joints.map(j => sc.nodes[j].name);
+      rows.push(row('K', 'Đổi tên rig Unreal → Mixamo theo định nghĩa (thân + ngón + đuôi)', names.includes('mixamorig:LeftHandIndex1') && names.includes('mixamorig:Hips') && Object.keys(R).length >= 19 && new Set(names).size === names.length ? 'PASS' : 'FAIL', L.length + ' tên đổi', names.filter(n => /Index1|Tail|Spine/.test(n)).slice(0, 5).join(', ')));
+      const n = CTRL.stripPrefix(sc); rows.push(row('K', 'Bỏ tiền tố mixamorig:', n > 0 && !sc.joints.some(j => sc.nodes[j].name.includes(':')) && Object.keys(SK.roles(sc)).length >= 19 ? 'PASS' : 'FAIL', n + ' tên')); }
+    // ===================== L · IK / FK mở rộng =====================
+    { const sc = RIG.build(RIG.defaults('normal'), 'mixamo', false), R = SK.roles(sc); let e = 0; for (let t = 0; t < 30; t++) { const p = POSE.fromRest(sc); const j = sc.joints[Math.floor(rnd() * sc.joints.length)]; const eu = [rnd() * 100 - 50, rnd() * 100 - 50, rnd() * 100 - 50]; POSEX.setBoneEuler(sc, p, j, eu); const b = POSEX.boneEuler(sc, p, j); e = Math.max(e, ...eu.map((v, i) => Math.abs(v - b[i]))); }
+      rows.push(row('L', 'Euler khung xương (gập/xoắn/nghiêng) khứ hồi', e < 1e-6 ? 'PASS' : 'FAIL', e.toExponential(2) + '°'));
+      const p = POSE.fromRest(sc); POSE.rotateWorld(p, R.lowerarm_L, [0, 1, 0], -0.8); POSE.rotateWorld(p, R.lowerleg_L, [1, 0, 0], 0.8); const eA = POSEX.boneEuler(sc, p, R.lowerarm_L), eK = POSEX.boneEuler(sc, p, R.lowerleg_L);
+      rows.push(row('L', 'Quy ước gập: khuỷu gập ra trước = X dương, gối gập ra sau = X âm', eA[0] > 40 && eK[0] < -40 ? 'PASS' : 'FAIL', `khuỷu ${eA[0].toFixed(1)}° · gối ${eK[0].toFixed(1)}°`));
+      const q = POSE.fromRest(sc); POSE.rotateWorld(q, R.lowerleg_R, [1, 0, 0], -1.0); POSE.rotateWorld(q, R.lowerarm_R, [0, 1, 0], -0.7); const d = POSEX.clampPose(sc, q); const e2 = POSEX.boneEuler(sc, q, R.lowerleg_R), L = POSEX.LIMITS.lowerleg_R;
+      rows.push(row('L', 'Kẹp giới hạn: gối gập ngược 57° bị đưa về ≤ 5°', d.joints >= 1 && e2[0] <= L[1] + 1e-6 ? 'PASS' : 'FAIL', `${e2[0].toFixed(2)}° · ${d.joints} khớp kẹp`));
+      const an = POSE.restAnim(sc, 20, 30); for (let k = 5; k < 10; k++) { const pp = POSE.fromRest(sc); POSE.rotateWorld(pp, R.lowerleg_L, [1, 0, 0], -0.9); POSE.writeFrame(an, k, pp); } const c1 = POSEX.checkClip(sc, an); POSEX.clampClip(sc, an); const c2 = POSEX.checkClip(sc, an);
+      rows.push(row('L', 'Kiểm tra cả clip phát hiện vượt giới hạn → kẹp xong còn 0', c1.length >= 1 && c1[0].frames === 5 && c2.length === 0 ? 'PASS' : 'FAIL', `${c1.map(x => x.name + ' ' + x.frames + 'f').join(', ')} → ${c2.length}`)); }
+    { const p = RIG.defaults('chibi25'); p.tail = 5; p.hair = 3; p.ears = true; const sc = RIG.build(p, 'mixamo', false); const ch = POSEX.autoChains(sc); const tk = MOCAP.synth('walk', { seed: 8 }); MOCAP.clean(tk, {}); const an = SOLVE.solve(sc, tk, { root: 'feet' }).anim; const before = SK.worldAt(sc, an, 30);
+      const n = POSEX.simulate(sc, an, ch, { stiff: 0.15, damp: 0.12, gravity: 2 }); let nan = 0, lenE = 0, lag = 0; const W0 = SK.worldRest(sc); const after = SK.worldAt(sc, an, 30);
+      for (const c of ch) { for (let i = 0; i < c.length - 1; i++) { const l0 = M.dist(M.m4pos(W0[c[i]]), M.m4pos(W0[c[i + 1]])), l1 = M.dist(M.m4pos(after[c[i]]), M.m4pos(after[c[i + 1]])); lenE = Math.max(lenE, Math.abs(l1 - l0)); } lag = Math.max(lag, M.dist(M.m4pos(before[c[c.length - 1]]), M.m4pos(after[c[c.length - 1]]))); }
+      for (const [, t] of an.tracks) for (const v of t.r) if (!Number.isFinite(v)) nan++;
+      rows.push(row('L', 'Động lực phụ: tự nhận chuỗi đuôi / tóc / tai', ch.length === 4 ? 'PASS' : 'FAIL', ch.map(c => sc.nodes[c[0]].name.replace('mixamorig:', '') + '×' + c.length).join(', ')));
+      rows.push(row('L', 'Động lực phụ: nướng clip, giữ độ dài xương, đầu chuỗi trễ theo quán tính', nan === 0 && lenE < 1e-6 && lag > 0.005 * p.H ? 'PASS' : 'FAIL', `lệch dài ${lenE.toExponential(1)} · trễ ${(lag * 100).toFixed(1)} cm`, `${n} frame · ${nan} NaN`)); }
+    { const sc = RIG.build(RIG.defaults('monk'), 'mixamo', false), R = SK.roles(sc), F = POSE.frontOf(sc); const W = SK.worldRest(sc); const c0 = POSEX.com(sc, W), sp = POSEX.support(sc, W);
+      const p = POSE.fromRest(sc); POSE.rotateWorld(p, R.spine, M.cross([0, 1, 0], F), 1.1); POSE.rotateWorld(p, R.chest, M.cross([0, 1, 0], F), 0.6); const c1 = POSEX.com(sc, POSE.world(p), 2.5);
+      rows.push(row('L', 'Trọng tâm: đứng thẳng nằm giữa vùng 2 bàn chân, cúi người → dịch ra trước', Math.abs(c0[0]) < 1e-6 && POSEX.inside(sp, [c0[0], c0[2]], 0.02 * SK.height(sc).h) && M.dot(M.sub(c1, c0), F) > 0.02 ? 'PASS' : 'FAIL', `x ${c0[0].toExponential(1)} · trước +${(M.dot(M.sub(c1, c0), F) * 100).toFixed(1)} cm`, sp.length + ' đỉnh vùng chống đỡ')); }
+    { for (const kind of ['monk', 'normal', 'chibi2']) { const sc = RIG.build(RIG.defaults(kind), 'tripo', false), R = SK.roles(sc), H = SK.height(sc).h; let bad = [];
+        for (const k of Object.keys(POSEX.PRESETS)) { const W = POSE.world(POSEX.presetPose(sc, k)); if (sc.joints.some(j => !Number.isFinite(M.m4pos(W[j])[0]))) bad.push(k + ':NaN'); }
+        const Wn = POSE.world(POSEX.presetPose(sc, 'namaste')); const dh = M.dist(M.m4pos(Wn[R.hand_L]), M.m4pos(Wn[R.hand_R])); const Wm = POSE.world(POSEX.presetPose(sc, 'meditate')); const drop = posR(sc, R.hips)[1] - M.m4pos(Wm[R.hips])[1];
+        const Wu = POSE.world(POSEX.presetPose(sc, 'up')); const upOk = M.m4pos(Wu[R.hand_L])[1] > M.m4pos(Wu[R.upperarm_L])[1];
+        rows.push(row('L', `Tư thế dựng sẵn (${Object.keys(POSEX.PRESETS).length}) trên ${RIG.PROPS[kind].label}: chắp tay, ngồi thiền, giơ tay`, !bad.length && dh < 0.08 * H && drop > 0.1 * posR(sc, R.hips)[1] && upOk ? 'PASS' : 'FAIL', `2 tay cách ${(dh / H * 100).toFixed(1)}% H · hông hạ ${(drop / H * 100).toFixed(0)}% H`, bad.join(','))); } }
+    { const sc = RIG.build(RIG.defaults('chibi3'), 'mixamo', false), R = SK.roles(sc); const an = POSE.restAnim(sc, 21, 30); const pb = POSEX.presetPose(sc, 'up'); POSE.writeFrame(an, 20, pb); POSEX.inbetween(sc, an, 0, 20, 'linear');
+      const mid = POSE.sample(sc, an, 10), want = POSEX.blendPose(POSE.sample(sc, an, 0), POSE.sample(sc, an, 20), 0.5); let e = 0; for (const j of sc.joints) e = Math.max(e, M.qangle(mid.r[j], want.r[j]));
+      rows.push(row('L', 'Nội suy A → B: frame giữa = pha 50% (slerp)', e < 1e-5 ? 'PASS' : 'FAIL', (e * M.R2D).toExponential(2) + '°')); }
+  }
+  /* ===================== M · N: chụp frame / kiểm thử hình, rig nâng cao, auto-rig ===================== */
+  async function runAdv(rows, progress = () => {}) {
+    const posR = (sc, j) => M.m4pos(SK.worldRest(sc)[j]); const jerr = (a, b) => { const Ra = SK.roles(a), Rb = SK.roles(b); let s = 0, n = 0; for (const r of Object.keys(Ra)) if (Rb[r] != null) { s += M.dist(posR(a, Ra[r]), posR(b, Rb[r])); n++; } return n ? s / n : 1; };
+    // ---- N: preset rig
+    { let ok = 0, bad = []; for (const [k, d] of Object.entries(ADV.RPRE)) { try { const sc = ADV.buildPreset(d, {}); const ws = RIG.weightStats(sc); const iss = ADV.analyze(sc).filter(i => i.level === 'FAIL'); if (Object.keys(SK.roles(sc)).length >= 19 && !ws.unweighted && !iss.length) ok++; else bad.push(k + ':' + (iss[0] ? iss[0].msg : 'roles/weights')); } catch (e) { bad.push(k + ':' + e.message); } }
+      rows.push(row('N', `Preset rig (${Object.keys(ADV.RPRE).length}): dựng được, đủ vai trò, gắn da đủ, Smart Rig không báo lỗi`, bad.length ? 'FAIL' : 'PASS', `${ok}/${Object.keys(ADV.RPRE).length}`, bad.join('; '))); }
+    // ---- N: module
+    { const base = () => RIG.build(RIG.defaults('chibi25'), 'mixamo', true); const res = []; let fail = [];
+      for (const t of Object.keys(ADV.MODS)) { try { const sc = base(); const n0 = sc.joints.length; const R = SK.roles(sc); const r = ADV.addModule(sc, t, t === 'chain' ? { parent: R.chest } : {}); RIG.bind(sc, {}); const ws = RIG.weightStats(sc); const names = sc.joints.map(j => sc.nodes[j].name);
+          const ok = r.added > 0 && new Set(names).size === names.length && Object.keys(SK.roles(sc)).length >= 19 && ws.unweighted === 0 && ws.sumErr < 1e-4; res.push(`${t}+${r.added}`); if (!ok) fail.push(t); } catch (e) { fail.push(t + ':' + e.message); } }
+      rows.push(row('N', `Module xương (${Object.keys(ADV.MODS).length} loại): thêm được, tên duy nhất, vai trò giữ nguyên, gắn lại da đủ`, fail.length ? 'FAIL' : 'PASS', res.join(' '), fail.join('; '))); }
+    { const sc = RIG.build(RIG.defaults('normal'), 'mixamo', true); ADV.addModule(sc, 'wings', { count: 4 }); ADV.addModule(sc, 'tail', {}); ADV.addModule(sc, 'prop', { side: 'R' }); RIG.bind(sc, {}); const W = SK.worldRest(sc), lat = [1, 0, 0];
+      const wl = sc.joints.filter(j => /LeftWing/.test(sc.nodes[j].name)), wr = sc.joints.filter(j => /RightWing/.test(sc.nodes[j].name)); let sym = 0; wl.forEach((j, i) => { const a = M.m4pos(W[j]), b = M.m4pos(W[wr[i]]); sym = Math.max(sym, Math.abs(a[0] + b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2])); });
+      rows.push(row('N', 'Module cánh đối xứng trái / phải chính xác', wl.length === wr.length && wl.length >= 4 && sym < 1e-9 ? 'PASS' : 'FAIL', sym.toExponential(1) + ' m', wl.length + ' xương mỗi bên'));
+      const rom = RIG.romAnim(sc); const g = GLTF.parse(GLTF.write(sc, { anims: [rom], keepOriginal: false }).buffer); let e = 0; for (const k of [40, 100]) { const A = SK.worldAt(sc, rom, k), B = SK.worldAt(g, g.anims[0], k); for (const j of sc.joints) { const bj = g.nodes.findIndex(n => n.name === sc.nodes[j].name); if (bj >= 0) e = Math.max(e, M.dist(M.m4pos(A[j]), M.m4pos(B[bj]))); } }
+      rows.push(row('N', 'Rig có module (cánh + đuôi + vũ khí) xuất GLB khứ hồi', e < 1e-5 && g.joints.length === sc.joints.length ? 'PASS' : 'FAIL', (e * 1000).toExponential(2) + ' mm', g.joints.length + ' xương'));
+      const n0 = sc.joints.length; const del = ADV.removeBones(sc, [sc.nodes[wl[0]].name]); const ws = RIG.weightStats(sc);
+      rows.push(row('N', 'Xoá nhánh xương (cánh trái) → weight dồn cho cha, rig vẫn hợp lệ', sc.joints.length === n0 - wl.length && ws.unweighted === 0 && ws.sumErr < 1e-4 && ws.bad === 0 ? 'PASS' : 'FAIL', `${n0} → ${sc.joints.length} xương`, `xoá ${del} nút`)); }
+    { const sc = RIG.build(RIG.defaults('normal'), 'unreal', false); ADV.addModule(sc, 'root'); ADV.addModule(sc, 'twist'); ADV.addModule(sc, 'ikbones'); const names = sc.joints.map(j => sc.nodes[j].name);
+      const need = ['root', 'ik_foot_root', 'ik_foot_l', 'ik_hand_gun', 'ik_hand_r', 'lowerarm_twist_01_l', 'thigh_twist_01_r']; const miss = need.filter(n => !names.includes(n)); const Rr = SK.roles(sc); let a = sc.nodes[Rr.hips].parent; let under = false; while (a != null) { if (sc.nodes[a].name === 'root') under = true; a = sc.nodes[a].parent; }
+      rows.push(row('N', 'Kiểu Unreal 5: root + xương xoắn + xương IK đúng tên, hông nằm dưới root', !miss.length && under && new Set(names).size === names.length ? 'PASS' : 'FAIL', names.length + ' xương', miss.join(','))); }
+    progress(0.965);
+    // ---- N: Smart Rig
+    { const sc = RIG.build(RIG.defaults('normal'), 'mixamo', true); const tk = MOCAP.synth('walk', { seed: 3 }); MOCAP.clean(tk, {}); const an = SOLVE.solve(sc, tk, {}).anim; sc.anims = [an]; const R = SK.roles(sc);
+      const ref = SK.worldAt(sc, an, 12), refP = SK.skinPositions(sc, sc.meshes[0], ref); const cases = [['Z-up', s => ADV.rotateScene(s, M.axisAngle([1, 0, 0], Math.PI / 2))], ['−Z-up + cm + nhìn −Z', s => { ADV.rotateScene(s, M.axisAngle([1, 0, 0], -Math.PI / 2)); ADV.scaleScene(s, 100); ADV.rotateScene(s, M.axisAngle([0, 1, 0], Math.PI)); }], ['lộn ngược', s => ADV.rotateScene(s, M.axisAngle([0, 0, 1], Math.PI))]];
+      for (const [lb, brk] of cases) { const c = JSON.parse(JSON.stringify({ nodes: sc.nodes })).nodes; const s2 = { ...sc, nodes: c, ibm: sc.ibm.map(b => Float64Array.from(b)), meshes: sc.meshes.map(m => ({ ...m, pos: Float32Array.from(m.pos), nrm: Float32Array.from(m.nrm) })), anims: [{ ...an, tracks: new Map([...an.tracks].map(([j, t]) => [j, { r: t.r ? t.r.slice() : undefined, t: t.t ? t.t.slice() : undefined }])) }] };
+        brk(s2); const L = ADV.fixAll(s2); const W2 = SK.worldAt(s2, s2.anims[0], 12); const P2 = SK.skinPositions(s2, s2.meshes[0], W2); let e = 0; for (let i = 0; i < P2.length; i++) e = Math.max(e, Math.abs(P2[i] - refP[i]));
+        rows.push(row('N', `Smart Rig sửa “${lb}” → mesh + animation trùng bản gốc`, e < 1e-4 && ADV.analyze(s2).every(i => i.level !== 'FAIL') ? 'PASS' : 'FAIL', (e * 1000).toExponential(2) + ' mm', L.join(' · '))); }
+      const pa = RIG.defaults('chibi3'); pa.armAngle = 45; const s3 = RIG.build(pa, 'mixamo', true); const had = ADV.analyze(s3).some(i => i.id === 'apose'); ADV.toTPose(s3); const W3 = SK.worldRest(s3), R3 = SK.roles(s3); const d = M.sub(M.m4pos(W3[R3.hand_L]), M.m4pos(W3[R3.upperarm_L])); const ang = Math.atan2(-d[1], Math.hypot(d[0], d[2])) * M.R2D;
+      const back = SK.skinPositions(s3, s3.meshes[0], W3); let e3 = 0; for (let i = 0; i < back.length; i++) e3 = Math.max(e3, Math.abs(back[i] - s3.meshes[0].pos[i]));
+      rows.push(row('N', 'Smart Rig: phát hiện A-pose → đổi tư thế nghỉ sang T-pose (gắn lại da)', had && Math.abs(ang) < 0.5 && e3 < 1e-5 ? 'PASS' : 'FAIL', `tay hạ ${ang.toFixed(2)}°`, 'lệch bind ' + e3.toExponential(1)));
+      const s4 = RIG.build(RIG.defaults('normal'), 'mixamo', true); const tk4 = MOCAP.synth('kick', { seed: 2 }); MOCAP.clean(tk4, {}); const a4 = SOLVE.solve(s4, tk4, {}).anim; s4.anims = [a4]; ADV.applyPoseAsRest(s4, POSEX.presetPose(s4, 'apose'));
+      const b4 = SK.worldAt(s4, a4, 20), bp = SK.skinPositions(s4, s4.meshes[0], b4); const nOr = ADV.normalizeOrient(s4); const a4w = SK.worldAt(s4, a4, 20), ap = SK.skinPositions(s4, s4.meshes[0], a4w); let e4 = 0; for (let i = 0; i < ap.length; i++) e4 = Math.max(e4, Math.abs(ap[i] - bp[i]));
+      const ident = s4.joints.every(j => M.qangle(M.m32q(M.m4rot3(SK.worldRest(s4)[j])), [0, 0, 0, 1]) < 1e-6);
+      rows.push(row('N', 'Chuẩn hoá trục xương: xoay nghỉ = 0, mesh + animation giữ nguyên', ident && e4 < 1e-4 ? 'PASS' : 'FAIL', (e4 * 1000).toExponential(2) + ' mm', nOr + ' xương đổi trục'));
+      const s5 = RIG.build(RIG.defaults('normal'), 'mixamo', false); s5.nodes[s5.joints[5]].name = s5.nodes[s5.joints[4]].name; s5.nodes[s5.joints[7]].name = 'Left Shoulder (1)'; const L5 = ADV.fixAll(s5); const nm = s5.joints.map(j => s5.nodes[j].name);
+      rows.push(row('N', 'Smart Rig: sửa tên trùng / ký tự lạ', new Set(nm).size === nm.length && !nm.some(n => /[^\w:.|-]/.test(n)) ? 'PASS' : 'FAIL', L5.join(' · '))); }
+    progress(0.975);
+    // ---- N: ràng buộc
+    { const sc = RIG.build(RIG.defaults('normal'), 'mixamo', false), R = SK.roles(sc), H = SK.height(sc).h; const tk = MOCAP.synth('walk', { seed: 4 }); MOCAP.clean(tk, {}); const an = SOLVE.solve(sc, tk, { root: 'feet' }).anim;
+      const T = M.add(posR(sc, R.head), [0.8, 0.2, 1.2]); const c1 = [{ type: 'aim', bone: R.head, point: T, on: true, influence: 1 }]; let worst = 0;
+      for (const k of [5, 25, 45]) { const p = ADV.evalConstraints(sc, POSE.sample(sc, an, k), c1, k), W = POSE.world(p); const fr = CTRL.frames(sc).map.get(R.head); const y = M.m3v(M.m3mul(M.m4rot3(W[R.head]), fr.B), [0, 1, 0]); worst = Math.max(worst, Math.acos(M.clamp(M.dot(y, M.norm(M.sub(T, M.m4pos(W[R.head])))), -1, 1)) * M.R2D); }
+      rows.push(row('N', 'Ràng buộc “nhìn theo điểm”: trục xương đầu chỉ đúng đích ở mọi frame', worst < 0.01 ? 'PASS' : 'FAIL', worst.toExponential(2) + '°'));
+      const c2 = [{ type: 'copyRot', bone: R.lowerarm_R, src: R.lowerarm_L, mirror: true, on: true, influence: 1 }]; const p2 = ADV.evalConstraints(sc, POSE.sample(sc, an, 30), c2, 30); const eL = POSEX.boneEuler(sc, p2, R.lowerarm_L), eR = POSEX.boneEuler(sc, p2, R.lowerarm_R);
+      rows.push(row('N', 'Ràng buộc “chép xoay (lật gương)”: khuỷu phải gập đúng như khuỷu trái', Math.abs(eL[0] - eR[0]) < 0.5 ? 'PASS' : 'WARN', `trái ${eL[0].toFixed(1)}° · phải ${eR[0].toFixed(1)}°`));
+      const an2 = POSE.restAnim(sc, 10, 30); for (let k = 0; k < 10; k++) { const p = POSE.fromRest(sc); POSE.setWorldPos(p, R.hips, M.add(posR(sc, R.hips), [0, -0.12 * H, 0])); POSE.writeFrame(an2, k, p); }
+      const before = Math.min(...[0, 5, 9].map(k => M.m4pos(SK.worldAt(sc, an2, k)[R.toe_L])[1])); ADV.bakeConstraints(sc, an2, [{ type: 'floor', on: true, influence: 1 }]); const after = Math.min(...[0, 5, 9].map(k => Math.min(M.m4pos(SK.worldAt(sc, an2, k)[R.toe_L])[1], M.m4pos(SK.worldAt(sc, an2, k)[R.foot_L])[1] - 0.05 * H)));
+      rows.push(row('N', 'Ràng buộc “không xuyên sàn”: hạ hông 12% → chân gập lại, mũi chân không dưới sàn', before < -0.05 * H && after > -1e-3 ? 'PASS' : 'FAIL', `${(before * 100).toFixed(1)} → ${(after * 100).toFixed(2)} cm`));
+      ADV.addModule(sc, 'prop', { side: 'R' }); const prop = sc.joints.find(j => /Weapon\d|Weapon_R|RightWeapon/.test(sc.nodes[j].name) && !/End/.test(sc.nodes[j].name)) ?? sc.joints[sc.joints.length - 2];
+      const c4 = [{ type: 'childOf', bone: prop, src: R.hand_L, on: true, influence: 1 }]; const rel0 = M.m4mul(M.m4inv(SK.worldRest(sc)[R.hand_L]), SK.worldRest(sc)[prop]); let e4 = 0;
+      for (const k of [10, 30]) { const W = POSE.world(ADV.evalConstraints(sc, POSE.sample(sc, an, k), c4, k)); const rel = M.m4mul(M.m4inv(W[R.hand_L]), W[prop]); for (let i = 0; i < 16; i++) e4 = Math.max(e4, Math.abs(rel[i] - rel0[i])); }
+      rows.push(row('N', 'Ràng buộc “gắn theo xương”: vũ khí chuyển sang tay trái, giữ khoảng cách tương đối', e4 < 1e-6 ? 'PASS' : 'FAIL', e4.toExponential(2)));
+      const s6 = RIG.build(RIG.defaults('normal'), 'mixamo', false); ADV.addModule(s6, 'twist'); const R6 = SK.roles(s6); const tw = ADV.twistConstraints(s6).find(c => /ForeArmTwist/.test(s6.nodes[c.bone].name) && /Left/.test(s6.nodes[c.bone].name));
+      const p6 = POSE.fromRest(s6); const fr = CTRL.frames(s6).map.get(R6.hand_L); POSE.rotateWorld(p6, R6.hand_L, [1, 0, 0], 1.2); const q6 = ADV.evalConstraints(s6, p6, [tw], 0); const ang = M.qangle(q6.r[tw.bone], s6.nodes[tw.bone].r) * M.R2D;
+      rows.push(row('N', 'Xương xoắn cẳng tay nhận ~50% xoắn của bàn tay', Math.abs(ang - 34.4) < 2 ? 'PASS' : 'WARN', ang.toFixed(1) + '° (bàn tay xoắn 68.8°)')); }
+    { const sc = RIG.build(RIG.defaults('normal'), 'mixamo', false), R = SK.roles(sc), g = SK.height(sc).lo; let ok = true, info = [];
+      for (const d of [30, -25]) { const p = POSE.fromRest(sc); ADV.footRoll(sc, p, 'L', d); const W = POSE.world(p); const t = M.m4pos(W[R.toe_L]), a = M.m4pos(W[R.foot_L]); const toeEnd = M.m4pos(W[CTRL.mainChild(sc, R.toe_L, SK.worldRest(sc))]);
+        info.push(`${d}°: cổ chân cao ${((a[1] - g) * 100).toFixed(1)} cm, mũi ${((toeEnd[1] - g) * 100).toFixed(1)} cm`); if (d > 0 && !(a[1] - posR(sc, R.foot_L)[1] > 0.02)) ok = false; if (d < 0 && !(toeEnd[1] - g > 0.02)) ok = false; }
+      rows.push(row('N', 'Lăn bàn chân: nhón quanh mũi nâng cổ chân, xoay quanh gót nâng mũi', ok ? 'PASS' : 'FAIL', info.join(' · '))); }
+    progress(0.985);
+    // ---- N: Auto-Rig
+    for (const [kind, mod, yaw] of [['chibi3', { legK: 1.2, armK: 0.85 }, 0], ['normal', { armAngle: 35, shK: 1.2 }, 90], ['dwarf', {}, 180], ['monk', {}, 0], ['monk', {}, -90]]) { const p = { ...RIG.defaults(kind), ...mod, yaw }; const sc = RIG.build(p, 'mixamo', true);
+      const raw = SK.newScene('raw'); raw.meshes = sc.meshes.map(m => { const { P, N } = RIG.restPN(sc, m); return { ...m, pos: P, nrm: N, jnt: new Uint16Array(m.jnt.length), wgt: new Float32Array(m.wgt.length) }; });
+      if (kind === 'monk') { const H = p.H;
+        const L = RIG.layout(p), hipY = L.hipsY, a0 = 0.07 * H; const P = [], I = [], NS = 24, NR = 6; // áo cà sa: ống côn từ hông xuống gần cổ chân, che khe giữa 2 chân, chừa mũi bàn chân
+        for (let r = 0; r <= NR; r++) { const t = r / NR, y = hipY + 0.02 * H - t * (hipY - 0.07 * H), rad = (0.75 + 0.55 * t) * p.hip * H * 2.1; for (let k = 0; k < NS; k++) { const an = k / NS * 2 * Math.PI; P.push(Math.cos(an) * rad * 1.05, y, Math.sin(an) * rad * 0.85 - 0.01 * H); } }
+        for (let r = 0; r < NR; r++) for (let k = 0; k < NS; k++) { const a = r * NS + k, b = r * NS + (k + 1) % NS; I.push(a, b, a + NS, b, b + NS, a + NS); }
+        raw.meshes.push({ name: 'robe', pos: new Float32Array(P), nrm: new Float32Array(P.length), uv: null, jnt: new Uint16Array(P.length / 3 * 4), wgt: new Float32Array(P.length / 3 * 4), idx: new Uint32Array(I), color: [0.8, 0.5, 0.2, 1], image: null }); }
+      try { const r = ADV.autoRig(raw, {}); const e = jerr(sc, r.sc) / p.H; const ws = RIG.weightStats(r.sc);
+        rows.push(row('N', `Auto-Rig mesh ${RIG.PROPS[kind].label}${Object.keys(mod).length ? ' (biến thể)' : ''}, nhìn ${yaw}° → khớp xương`, e < 0.03 && r.yaw === yaw && !ws.unweighted ? 'PASS' : e < 0.06 ? 'WARN' : 'FAIL', (e * 100).toFixed(2) + '% chiều cao', `${r.method === 'measure' ? 'đo trực tiếp' : 'theo mẫu'} · kiểu ${r.kind} · hướng ${r.yaw}° · ${(r.ms / 1000).toFixed(1)} s`)); } catch (e) { rows.push(row('N', `Auto-Rig ${kind}`, 'FAIL', e.message)); } }
+    progress(0.99);
+    // ---- M: chụp frame / kiểm thử hình
+    if (typeof VIEW !== 'undefined' && VIEW.canvas) { try { const p = RIG.defaults('chibi25'); const sc = RIG.build(p, 'tripo', true); ADV.addModule(sc, 'tail', {}); RIG.bind(sc, {}); const rom = RIG.romAnim(sc); const r = await CAP.visualTest(sc, rom, { view: 'front' }); for (const x of r.rows) rows.push(row('M', x.name, x.status, x.value, x.detail));
+        const r2 = await CAP.visualTest(sc, rom, { view: 'left', frames: [45, 100] }); for (const x of r2.rows.slice(0, 2)) rows.push(row('M', x.name, x.status, x.value, x.detail));
+        // độ nhạy: hỏng weight 1 xương → IoU phải giảm
+        const bad = { ...sc, meshes: sc.meshes.map(m => { const c = { ...m, jnt: Uint16Array.from(m.jnt), wgt: Float32Array.from(m.wgt) }; const R = SK.roles(sc), k = sc.joints.indexOf(R.lowerarm_L), k2 = sc.joints.indexOf(R.spine); for (let i = 0; i < c.jnt.length; i++) if (c.jnt[i] === k) c.jnt[i] = k2; return c; }) };
+        const it1 = await VIEW.add(sc, {}), it2 = await VIEW.add(bad, {}); try { const v = CAP.withCam(() => { VIEW.pose(it1, null, 0); VIEW.setView('front'); VIEW.frameAll(it1); VIEW.cam.dist *= 1.3; VIEW.pose(it1, rom, 75); VIEW.pose(it2, rom, 75); return CAP.iou(CAP.mask(it1), CAP.mask(it2)); });
+          rows.push(row('M', 'Ảnh: độ nhạy — làm hỏng weight cẳng tay trái thì so khớp bóng phát hiện được', v < 0.99 ? 'PASS' : 'FAIL', (v * 100).toFixed(2) + '% IoU', 'phải < 99%')); } finally { VIEW.remove(it1); VIEW.remove(it2); }
+        CAP.lastImgs = r.imgs; } catch (e) { rows.push(row('M', 'Kiểm thử hình lỗi', 'FAIL', e.message)); } }
+  }
   async function runAll(progress = () => {}) {
     const rows = []; const t0 = performance.now();
     // A. toán
@@ -316,6 +484,10 @@ const TESTS = (() => {
       for (const q of SOLVE.quality(sc, sol.anim, sol)) { if (!o.loop && /đầu–cuối/.test(q[0])) continue; rows.push(row('G', tag + ' — ' + q[0], q[2], q[1], q[3])); }
       if (o.loop) rows.push(row('G', tag + ' — số frame sau khi cắt chu kỳ', 'INFO', `${sol.anim.n}/${tk.n}`, `bỏ ${sol.trimmed} frame cuối để khớp pha`));
       if (sol.hipDrop > 0) rows.push(row('G', tag + ' — hạ hông tối đa để chân neo với tới', sol.hipDrop / 1.78 < 0.04 ? 'PASS' : 'WARN', (sol.hipDrop * 100).toFixed(1) + ' cm', '')); }
+    try { await runAdv(rows, progress); } catch (e) { rows.push(row('N', 'Bộ kiểm thử nâng cao lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    progress(0.95); try { await PARTS.runTests(rows, row); } catch (e) { rows.push(row('P', 'Bộ kiểm thử bộ phận lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    progress(0.97); try { await ARMS.runTests(rows, row); } catch (e) { rows.push(row('O', 'Bộ kiểm thử tay lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runCtrl(rows, progress); } catch (e) { rows.push(row('K', 'Bộ kiểm thử định nghĩa / remap / IK mở rộng lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runRig(rows, progress); } catch (e) { rows.push(row('H', 'Bộ kiểm thử dựng xương / da / IK lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     rows.push(row('A', 'Tổng thời gian chạy kiểm thử', 'INFO', ((performance.now() - t0) / 1000).toFixed(2) + ' s'));
     progress(1);

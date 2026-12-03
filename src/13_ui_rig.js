@@ -81,14 +81,14 @@
   // =================== chọn xương ===================
   function select(j, quiet) { U.sel = j == null || isNaN(j) ? null : j; VIEW.opts.selJoint = U.sel; VIEW.opts.selItem = TI(); U.trail = null;
     const sc = TS(); if (sc && U.sel != null) { const k = sc.joints.indexOf(U.sel); if (k >= 0) { $('wBone').value = U.sel; if (TI()) TI().wsel = k; } }
-    $('pBone').value = U.sel ?? ''; document.querySelectorAll('#boneList div').forEach(d => d.classList.toggle('on', +d.dataset.j === U.sel)); syncFK(); if (!quiet && U.sel != null) status('Chọn: ' + sc.nodes[U.sel].name); }
+    $('pBone').value = U.sel ?? ''; document.querySelectorAll('#boneList div').forEach(d => d.classList.toggle('on', +d.dataset.j === U.sel)); syncFK(); if (!quiet && U.sel != null) status('Chọn: ' + sc.nodes[U.sel].name); for (const f of (A.onSelect || [])) try { f(U.sel); } catch (e) { log(e.message); } }
   $('pBone').onchange = () => select($('pBone').value === '' ? null : +$('pBone').value);
   $('wBone').onchange = () => select(+$('wBone').value);
   const jpar = j => { const sc = TS(), js = new Set(sc.joints); let p = sc.nodes[j].parent; while (p != null && !js.has(p)) p = sc.nodes[p].parent; return p; };
   $('bPSelParent').onclick = () => { if (U.sel != null) { const p = jpar(U.sel); if (p != null) select(p); } };
   $('bPSelChild').onclick = () => { if (U.sel == null) return; const sc = TS(), js = new Set(sc.joints); const c = sc.nodes[U.sel].children.find(c => js.has(c)); if (c != null) select(c); };
   $('bPSelMirror').onclick = () => { if (U.sel == null) return; const sc = TS(), mm = RIG.mirrorMap(sc), k = sc.joints.indexOf(U.sel); if (k >= 0) select(sc.joints[mm[k]]); };
-  function pick(x, y, r) { const it = TI(); if (!it || !it.W) return null; const pr = VIEW.projector(); let best = null, bd = r * r;
+  function pick(x, y, r) { const it = TI(); if (!it || !it.W) return null; if (A.shapePick) { const js = A.shapePick(x, y, r * 0.7); if (js != null) return js; } const pr = VIEW.projector(); let best = null, bd = r * r;
     for (const j of it.sc.joints) { const p = M.add(M.m4pos(it.W[j]), it.offset), q = pr(p); if (q[2] <= 0) continue; const d = (q[0] - x) ** 2 + (q[1] - y) ** 2; if (d < bd) { bd = d; best = j; } } return best; }
   const hitR = e => e.pointerType === 'touch' ? 30 : 16;
 
@@ -112,7 +112,7 @@
     const W = POSE.world(p), pos = M.m4pos(W[U.sel]); const R = SK.roles(sc); const role = Object.keys(R).find(r => R[r] === U.sel) || '—'; const k = sc.joints.indexOf(U.sel);
     const ws = k >= 0 ? sc.meshes.reduce((s, m) => { let c = 0; for (let i = 0; i < m.jnt.length; i++) if (m.jnt[i] === k && m.wgt[i] > 0.05) c++; return s + c; }, 0) : 0;
     $('pBoneInfo').innerHTML = `<b>Tên</b><span>${A.esc(sc.nodes[U.sel].name)}</span><b>Vai trò</b><span>${role}</span><b>Vị trí</b><span class="mono">${pos.map(v => v.toFixed(3)).join(', ')}</span><b>Đỉnh ảnh hưởng</b><span>${ws}</span><b>Frame</b><span>${frameK()}${S.anim ? ' / ' + (S.anim.n - 1) : ' (chưa có clip)'}</span>`; }
-  for (const id of ['pRX', 'pRY', 'pRZ']) { const apply = () => { if (U.sel == null) return; try { if (!fkTx) fkTx = begin(); const p = POSE.clone(fkTx.pose0); POSE.setLocalEuler(p, U.sel, [val('pRX'), val('pRY'), val('pRZ')]); POSE.writeFrame(fkTx.anim, fkTx.k, p, [U.sel]); fkTx.last = p; } catch (e) { log(e.message); } };
+  for (const id of ['pRX', 'pRY', 'pRZ']) { const apply = () => { if (U.sel == null) return; try { if (!fkTx) fkTx = begin(); const p = POSE.clone(fkTx.pose0); POSE.setLocalEuler(p, U.sel, [val('pRX'), val('pRY'), val('pRZ')]); if (A.post) A.post(p, [U.sel]); POSE.writeFrame(fkTx.anim, fkTx.k, p, [U.sel]); fkTx.last = p; } catch (e) { log(e.message); } };
     $(id).addEventListener('input', apply); $(id + 'N').addEventListener('change', apply);
     $(id).addEventListener('change', () => { if (fkTx) { const p = fkTx.last || fkTx.pose0; fkTx = null; commit(p, [U.sel]); } }); }
   $('bPResetBone').onclick = () => U.sel != null && quickEdit(p => { p.r[U.sel] = TS().nodes[U.sel].r.slice(); p.t[U.sel] = TS().nodes[U.sel].t.slice(); return [U.sel]; }, 'Xương về nghỉ');
@@ -149,7 +149,7 @@
   $('bIKBake').onclick = () => bake(); S.preExport.push(() => bake(true));
 
   // =================== chế độ viewport ===================
-  const HINT = { view: 'Chạm khớp để chọn · kéo nền để xoay camera', fk: 'Kéo vòng màu (X đỏ · Y lục · Z lam) · vòng trắng = trục nhìn · kéo từ tâm khớp = xoay tự do', ik: 'Kéo tay nắm cam (đầu chi) / tím (cực) · kéo khớp khác = FABRIK/CCD', root: 'Kéo để dời hông (gốc)', bone: 'Kéo khớp để đổi vị trí lúc nghỉ (rig)', paint: 'Tô lên mesh để vẽ weight cho xương đang chọn' };
+  const HINT = { view: 'Chạm khớp để chọn · kéo nền để xoay camera', fk: 'Kéo vòng màu (X đỏ · Y lục · Z lam) · vòng trắng = trục nhìn · kéo từ tâm khớp = xoay tự do', ik: 'Kéo tay nắm cam (đầu chi) / tím (cực) · kéo khớp khác = FABRIK/CCD', root: 'Kéo để dời hông (gốc)', bone: 'Kéo khớp để đổi vị trí lúc nghỉ (rig)', paint: 'Tô lên mesh để vẽ weight cho xương đang chọn', shape: 'Chạm hình để chọn · kéo ngang = đổi cỡ · Shift + kéo = dời hình (tự đối xứng)' };
   function setMode(m) { if (m === U.mode) return; if (U.tx) cancel(); U.mode = m; document.querySelectorAll('#modes [data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === m));
     $('modeHint').style.display = m === 'view' ? 'none' : 'block'; $('modeHint').textContent = HINT[m]; $('brush').style.display = 'none'; VIEW.setTool(TOOLS[m]);
     if (m === 'paint' || m === 'bone') { $('vHeat').checked = m === 'paint' || $('vHeat').checked; VIEW.opts.heat = $('vHeat').checked; $('wHeat').checked = VIEW.opts.heat; }
@@ -180,10 +180,10 @@
         if (this.d.edge) { const a2 = VIEW.project(M.add(c, axis)); const ax2 = [a2.x - pc.x, a2.y - pc.y], l = Math.hypot(...ax2) || 1; this.d.n2 = [-ax2[1] / l, ax2[0] / l]; } return true; } catch (err) { log(err.message); return false; } },
     move(x, y) { const d = this.d, tx = U.tx; if (!d || !tx) return; let ang;
       if (d.free) { const k = 0.012, ax = (x - d.x0) * k, ay = (y - d.y0) * k; const Rm = M.m3mul(M.axisAngle(d.free.up, ax), M.axisAngle(d.free.right, ay));
-        const p = POSE.clone(tx.pose0), W = POSE.world(p); POSE.setWorldRot(p, U.sel, M.m3mul(Rm, M.m4rot3(W[U.sel])), W); POSE.writeFrame(tx.anim, tx.k, p, [U.sel]); d.p = p;
+        const p = POSE.clone(tx.pose0), W = POSE.world(p); POSE.setWorldRot(p, U.sel, M.m3mul(Rm, M.m4rot3(W[U.sel])), W); if (A.post) A.post(p, [U.sel]); POSE.writeFrame(tx.anim, tx.k, p, [U.sel]); d.p = p;
         $('modeHint').textContent = `Xoay tự do: ngang ${(ax * M.R2D).toFixed(0)}° · dọc ${(ay * M.R2D).toFixed(0)}°`; return; }
       if (d.edge) ang = ((x - d.x0) * d.n2[0] + (y - d.y0) * d.n2[1]) * 0.012; else { const a = Math.atan2(y - d.cy, x - d.cx); let da = a - d.prev; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI; d.acc += da; d.prev = a; ang = d.acc * d.sgn; }
-      const p = POSE.clone(tx.pose0); POSE.rotateWorld(p, U.sel, d.axis, ang); POSE.writeFrame(tx.anim, tx.k, p, [U.sel]); d.p = p; d.ang = ang; $('modeHint').textContent = `Xoay ${(ang * M.R2D).toFixed(1)}° quanh ${['X', 'Y', 'Z'][d.axisI] || 'trục nhìn'}`; },
+      const p = POSE.clone(tx.pose0); POSE.rotateWorld(p, U.sel, d.axis, ang); if (A.post) A.post(p, [U.sel]); POSE.writeFrame(tx.anim, tx.k, p, [U.sel]); d.p = p; d.ang = ang; $('modeHint').textContent = `Xoay ${(ang * M.R2D).toFixed(1)}° quanh ${['X', 'Y', 'Z'][d.axisI] || 'trục nhìn'}`; },
     up(x, y, e, cancelled) { const d = this.d; this.d = null; if (!U.tx) return; if (cancelled || !d || !d.p) { cancel(); return; } commit(d.p, [U.sel]); $('modeHint').textContent = HINT.fk; } };
   /* IK: tay nắm đầu chi / cực, hoặc khớp bất kỳ → chuỗi cha */
   function handlesNow() { const it = TI(); if (!it || !it.W) return []; const sc = it.sc, W = it.W, out = []; const R = SK.roles(sc);
@@ -203,7 +203,7 @@
       if (c.on && U.layer.includes(c)) { if (h.kind === 'eff') c.target = P; else c.pole = P; d.layerOnly = true; return; }
       const p = POSE.clone(tx.pose0); const end = c.joints[c.joints.length - 1]; const T = h.kind === 'eff' ? P : M.m4pos(d.W0[end]); const pole = h.kind === 'pole' ? P : d.pole0;
       const res = POSE.solveChain(p, c, T, pole, { keepEnd: $('pKeepEnd').checked, solver: $('pSolver').value === 'ccd' ? 'ccd' : 'fabrik', twist: val('pTwist') });
-      const js = c.joints.slice(); POSE.writeFrame(tx.anim, tx.k, p, js); d.p = p; d.js = js; $('modeHint').textContent = `${c.label}: sai số ${(res.err * 1000).toFixed(1)} mm${res.reached === false ? ' · ngoài tầm với' : ''}`; },
+      const js = c.joints.slice(); if (A.post) A.post(p, js); POSE.writeFrame(tx.anim, tx.k, p, js); d.p = p; d.js = js; $('modeHint').textContent = `${c.label}: sai số ${(res.err * 1000).toFixed(1)} mm${res.reached === false ? ' · ngoài tầm với' : ''}`; },
     up(x, y, e, cancelled) { const d = this.d; this.d = null; if (!U.tx) return; if (cancelled) { cancel(); return; } if (!d || d.layerOnly || !d.p) { U.tx = null; return; } commit(d.p, d.js); $('modeHint').textContent = HINT.ik; } };
   TOOLS.root = { down(x, y, e) { const it = TI(); if (!it || !it.W) return false; const R = SK.roles(TS()); if (R.hips == null) return false; const hp = M.m4pos(it.W[R.hips]);
       const j = pick(x, y, hitR(e) * 2.5); if (j == null) return false; try { begin(); this.d = { start: hp, plane0: VIEW.onPlane(x, y, hp), hips: R.hips }; return true; } catch (err) { return false; } },
@@ -226,7 +226,7 @@
       const keep = $('eKids').checked; const refl = q => M.sub(q, M.scl(d.lat, 2 * M.dot(M.sub(q, d.hp), d.lat)));
       if ($('eMirror').checked && !d.side) { const s = M.dot(M.sub(P, d.hp), d.lat); P = M.sub(P, M.scl(d.lat, s)); }   // xương giữa: giữ trên mặt phẳng đối xứng
       setRestWorld(sc, d.j, P, keep); if ($('eMirror').checked && d.mir !== d.j) setRestWorld(sc, d.mir, refl(P), keep);
-      const W = SK.worldRest(sc); sc.ibm = sc.joints.map(j => M.m4inv(W[j])); sc.restEdited = true; TI().hgt = null; $('modeHint').textContent = `${sc.nodes[d.j].name}: ${P.map(v => v.toFixed(3)).join(', ')}`; },
+      const W = SK.worldRest(sc); sc.ibm = sc.joints.map(j => M.m4inv(W[j])); sc.restEdited = true; sc.restVer = (sc.restVer || 0) + 1; TI().hgt = null; $('modeHint').textContent = `${sc.nodes[d.j].name}: ${P.map(v => v.toFixed(3)).join(', ')}`; },
     up() { if (this.d) { this.d = null; $('modeHint').textContent = HINT.bone + ' · bấm “Gắn lại da” khi xong'; } } };
   $('bRebind').onclick = () => doBind();
   /* cọ weight */
@@ -297,7 +297,7 @@
     const P = U.trail.pts; for (let i = 0; i < P.length - 1; i++) { const t = i / P.length; VIEW.overlay.lines.push([[...P[i], 0.95, 0.75 * t + 0.2, 1 - t, 0.8], [...P[i + 1], 0.95, 0.75 * t + 0.2, 1 - t, 0.8]]); } }
   // =================== móc mỗi khung hình ===================
   S.hooks.push(f => {
-    const it = TI(), sc = TS(); if (!it || !sc) return;
+    const it = TI(), sc = TS(); if (!it || !sc || it.sc !== sc) return;
     if (U.mode === 'bone') { VIEW.pose(it, null, 0); }
     else if (S.anim && U.layer.some(c => c.on && c.blend > 0 && c.target)) { const p = POSE.evalLayer(sc, S.anim, f, U.layer); VIEW.poseW(it, POSE.world(p)); }
     onion(f); trail();
@@ -319,11 +319,11 @@
     if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); return e.shiftKey ? redo() : (U.mode === 'bone' ? restUndo() : U.mode === 'paint' ? wUndo() : undo()); }
     if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); return redo(); }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const mm = { v: 'view', r: 'fk', g: 'ik', t: 'root', b: 'bone', p: 'paint' }; if (mm[k]) return setMode(mm[k]);
+    const mm = { v: 'view', r: 'fk', g: 'ik', t: 'root', b: 'bone', p: 'paint', h: 'shape' }; if (mm[k]) return setMode(mm[k]);
     if (k === 'f') return focusSel(); if (k === 'm') return $('bPMirror').click(); if (k === 'k') return $('bPKeyAll').click(); if (k === 'delete' || k === 'backspace') return $('bPResetBone').click();
     const vv = { 1: 'front', 2: 'back', 3: 'left', 4: 'right', 5: 'top', 6: 'persp' }[k]; if (vv) VIEW.setView(vv);
     if (k === '[' || k === ']') { if (U.mode === 'paint') { setVal('wRad', M.clamp(val('wRad') * (k === ']' ? 1.2 : 0.83), 5, 160)); } } });
   // khởi tạo với rig hiện có
   const init = () => { if (TS()) { boneLists(); buildLayer(); syncFK(); } else setTimeout(init, 200); }; init();
-  Object.assign(A, { select, setMode, ensureAnim, undo, redo, bake, buildRig, doBind, params, U, TOOLS, parseOBJ, loadKind });
+  Object.assign(A, { buildLayer, frameK, begin, commit, cancel, quickEdit, setVal, val, syncFK, HINT, select, setMode, ensureAnim, undo, redo, bake, buildRig, doBind, params, U, TOOLS, parseOBJ, loadKind });
 })();

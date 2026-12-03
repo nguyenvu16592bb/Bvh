@@ -201,14 +201,21 @@
     } else if (S.targetItem) VIEW.pose(S.targetItem, null, 0);
     if (!S.anim) { VIEW.overlay.points = []; VIEW.overlay.lines = []; }
     VIEW.overlay.handles = []; VIEW.overlay.big = []; VIEW.overlay.depthLines = [];
-    for (const h of S.hooks) try { h(S.anim ? Math.min(S.frame, S.anim.n - 1) : 0); } catch (e) { if (!h.err) { h.err = 1; log('Lỗi hook:', e.message); } }
+    for (const h of S.hooks) try { h(S.anim ? Math.min(S.frame, S.anim.n - 1) : 0); } catch (e) { if (!h.err) { h.err = 1; log('Lỗi hook:', e.message, (e.stack || '').split('\n').slice(1, 3).join(' ')); console.error(e); } }
     VIEW.draw(); requestAnimationFrame(tick);
   }
   requestAnimationFrame(tick);
   // khởi động: rig Mixamo dựng sẵn + mẫu đi bộ để có gì xem ngay
-  (async () => { await setTarget(SK.buildSkeleton('mixamo', 1.78, true)); const tk = MOCAP.synth('walk', { seed: 11 }); await setTake(tk, 'demo'); S.playing = true; $('bPlay').textContent = '❚❚';
+  /* nhân vật chuẩn: hòa thượng chibi (bản hoathuong2 của nhân vật trên Drive) nhúng sẵn */
+  function monkScene() { if (!window.MONK_GLB_B64) return null; const bin = atob(window.MONK_GLB_B64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); const sc = GLTF.parse(u.buffer); sc.name = 'hoathuong_chuan'; return sc; }
+  async function loadMonk(playClip = 'Walk') { const sc = monkScene(); if (!sc) return false; await setTarget(sc); S.clips = (sc.anims || []).map(a => ({ ...a, name: a.name })); renderClips();
+    const a = S.clips.find(c => c.name === playClip) || S.clips[0]; if (a) { S.anim = a; S.sol = null; S.activeClip = S.clips.indexOf(a); S.frame = 0; $('scrub').max = a.n - 1; enable(); for (const f of S.onAnim) f(a); } return true; }
+  function playClip(name) { const a = S.clips.find(c => c.name === name) || S.clips[0]; if (!a) return; S.anim = a; S.sol = null; S.activeClip = S.clips.indexOf(a); S.frame = 0; $('scrub').max = a.n - 1; enable(); renderClips(); for (const f of S.onAnim) f(a); }
+  (async () => { if (window.MONK_GLB_B64) { await loadMonk(); const tk = MOCAP.synth('walk', { seed: 11 }); await setTake(tk, 'demo'); playClip('Walk'); S.playing = true; $('bPlay').textContent = '❚❚';
+      log('Sẵn sàng. Nhân vật chuẩn: hòa thượng chibi (' + S.target.joints.length + ' xương, ' + S.clips.length + ' clip: ' + S.clips.map(c => c.name).join(', ') + '). Mọi kiểm thử chụp frame dùng nhân vật này.'); return; }
+    await setTarget(SK.buildSkeleton('mixamo', 1.78, true)); const tk = MOCAP.synth('walk', { seed: 11 }); await setTake(tk, 'demo'); S.playing = true; $('bPlay').textContent = '❚❚';
     log('Sẵn sàng. Đang phát chuyển động mẫu "đi bộ" trên rig Mixamo dựng sẵn.'); })();
   function setAnim(a, keepFrame = false) { S.anim = a; S.sol = null; S.activeClip = -1; if (!keepFrame) S.frame = 0; $('scrub').max = a ? a.n - 1 : 0; enable(); try { if (a) renderQuality(); } catch (e) { } for (const f of S.onAnim) f(a); }
   const pause = () => { S.playing = false; $('bPlay').textContent = '▶'; };
-  window.BVHAPP = { S, solveNow, setTarget, setTake, setAnim, pause, log, status, dl, esc, enable, renderQuality, makeBVH, makeGLB, makeFBX, M, SK, GLTF, BVH, FBX, MOCAP, SOLVE, VIEW, TESTS, RIG, POSE };
+  window.BVHAPP = { monkScene, loadMonk, playClip, renderClips: () => renderClips(), renderTests: () => renderTests(), S, solveNow, setTarget, setTake, setAnim, pause, log, status, dl, esc, enable, renderQuality, makeBVH, makeGLB, makeFBX, M, SK, GLTF, BVH, FBX, MOCAP, SOLVE, VIEW, TESTS, RIG, POSE };
 })();

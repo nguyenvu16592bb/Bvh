@@ -10,23 +10,25 @@ const VIEW = (() => {
   const items = []; // {sc, gpu:[{vao,count,tex,color,bufs,ebuf,ecount}], jtex, nJ, offset, visible, label, wsel}
   const cam = { yaw: 0.6, pitch: 0.25, dist: 3.5, tgt: [0, 0.9, 0], fov: 40, ortho: false };
   const overlay = { lines: [], points: [], handles: [], big: [], depthLines: [] };
-  const opts = { skeleton: true, mesh: true, grid: true, landmarks: true, xray: false, wire: false, boneStyle: 'octa', axes: false, heat: false, jointDots: true, selJoint: null, selItem: null };
+  const opts = { skeleton: true, mesh: true, grid: true, landmarks: true, xray: false, wire: false, boneStyle: 'octa', axes: false, partColor: false, heat: false, jointDots: true, selJoint: null, selItem: null };
   let tool = null; // {down(x,y,e)→bool, move(x,y,e), up(x,y,e), hover?(x,y)}
   const VS = `#version 300 es
   precision highp float; precision highp sampler2D;
   layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNrm; layout(location=2) in vec2 aUv; layout(location=3) in uvec4 aJ; layout(location=4) in vec4 aW;
-  uniform sampler2D uJ; uniform mat4 uVP; uniform vec3 uOff; uniform int uSel; out vec3 vN; out vec2 vUv; out vec3 vP; out float vWs;
+  uniform sampler2D uJ; uniform mat4 uVP; uniform vec3 uOff; uniform int uSel; out vec3 vN; out vec2 vUv; out vec3 vP; out float vWs; out vec4 vPC;
+  vec4 pc(uint j){ return texelFetch(uJ,ivec2(4,int(j)),0); }
   mat4 jm(uint j){ int y=int(j); return mat4(texelFetch(uJ,ivec2(0,y),0),texelFetch(uJ,ivec2(1,y),0),texelFetch(uJ,ivec2(2,y),0),texelFetch(uJ,ivec2(3,y),0)); }
   void main(){ mat4 S = aW.x*jm(aJ.x)+aW.y*jm(aJ.y)+aW.z*jm(aJ.z)+aW.w*jm(aJ.w);
     vWs = (int(aJ.x)==uSel?aW.x:0.0)+(int(aJ.y)==uSel?aW.y:0.0)+(int(aJ.z)==uSel?aW.z:0.0)+(int(aJ.w)==uSel?aW.w:0.0);
+    vPC = aW.x*pc(aJ.x)+aW.y*pc(aJ.y)+aW.z*pc(aJ.z)+aW.w*pc(aJ.w);
     vec4 p = S*vec4(aPos,1.0); p.xyz += uOff; vP=p.xyz; vN = normalize(mat3(S)*aNrm); vUv=aUv; gl_Position = uVP*p; }`;
   const FS = `#version 300 es
-  precision highp float; in vec3 vN; in vec2 vUv; in vec3 vP; in float vWs; uniform vec4 uCol; uniform sampler2D uTex; uniform int uHasTex; uniform float uAlpha; uniform int uMode; out vec4 o;
+  precision highp float; in vec3 vN; in vec2 vUv; in vec3 vP; in float vWs; in vec4 vPC; uniform int uPart; uniform vec4 uCol; uniform sampler2D uTex; uniform int uHasTex; uniform float uAlpha; uniform int uMode; out vec4 o;
   vec3 heat(float w){ w=clamp(w,0.0,1.0); if(w<0.002) return vec3(0.05,0.07,0.22);
     return w<0.25? mix(vec3(0.1,0.15,0.8),vec3(0.0,0.75,0.95),w*4.0) : w<0.5? mix(vec3(0.0,0.75,0.95),vec3(0.2,0.9,0.3),(w-0.25)*4.0) : w<0.75? mix(vec3(0.2,0.9,0.3),vec3(1.0,0.9,0.1),(w-0.5)*4.0) : mix(vec3(1.0,0.9,0.1),vec3(1.0,0.15,0.1),(w-0.75)*4.0); }
-  void main(){ if(uMode==2){ o=uCol; return; }
+  void main(){ if((uPart&2)!=0 && vPC.a<0.5) discard; if(uMode==2){ o=uCol; return; }
     vec3 n=normalize(vN); if(!gl_FrontFacing) n=-n; vec3 L=normalize(vec3(0.4,0.9,0.6));
-    float d=max(dot(n,L),0.0); float hemi=0.5+0.5*n.y; vec3 base=uCol.rgb; if(uHasTex==1) base*=texture(uTex,vUv).rgb; if(uMode==1) base=heat(vWs);
+    float d=max(dot(n,L),0.0); float hemi=0.5+0.5*n.y; vec3 base=uCol.rgb; if(uHasTex==1) base*=texture(uTex,vUv).rgb; if(uMode==1) base=heat(vWs); if((uPart&1)!=0 && uMode==0) base=mix(base,vPC.rgb,0.78);
     vec3 c=base*(uMode==1?(0.55*hemi+0.55*d):(0.32*hemi+0.78*d))+vec3(0.06)*pow(max(dot(reflect(-L,n),normalize(vec3(0,0.3,1))),0.0),16.0);
     o=vec4(pow(c,vec3(1.0/1.1)),uAlpha); }`;
   const LVS = `#version 300 es
@@ -55,7 +57,7 @@ const VIEW = (() => {
   async function add(sc, o = {}) {
     const it = { sc, gpu: [], nJ: Math.max(1, sc.joints.length), offset: o.offset || [0, 0, 0], visible: true, label: o.label || sc.name, alpha: o.alpha ?? 1, tint: o.tint || null, wsel: -1 };
     it.jtex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, it.jtex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 4, it.nJ, 0, gl.RGBA, gl.FLOAT, null);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 5, it.nJ, 0, gl.RGBA, gl.FLOAT, null);
     for (const m of sc.meshes) {
       const vao = gl.createVertexArray(); gl.bindVertexArray(vao); const bufs = {};
       const mk = (key, loc, n, type = gl.FLOAT, int = false) => { const b = gl.createBuffer(); bufs[key] = b; gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(loc); if (int) gl.vertexAttribIPointer(loc, n, type, 0, 0); else gl.vertexAttribPointer(loc, n, type, false, 0, 0); };
@@ -70,7 +72,7 @@ const VIEW = (() => {
   }
   /* nạp lại dữ liệu đỉnh (sau khi gắn da / vẽ weight / đổi mesh). onlyWeights: chỉ jnt+wgt */
   function refresh(it, onlyWeights = false) { if (it.gpu.length !== it.sc.meshes.length) return false;
-    if (it.nJ !== Math.max(1, it.sc.joints.length)) { it.nJ = Math.max(1, it.sc.joints.length); gl.bindTexture(gl.TEXTURE_2D, it.jtex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 4, it.nJ, 0, gl.RGBA, gl.FLOAT, null); }
+    if (it.nJ !== Math.max(1, it.sc.joints.length)) { it.nJ = Math.max(1, it.sc.joints.length); gl.bindTexture(gl.TEXTURE_2D, it.jtex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 5, it.nJ, 0, gl.RGBA, gl.FLOAT, null); }
     it.sc.meshes.forEach((m, i) => { const g = it.gpu[i]; g.mesh = m; gl.bindVertexArray(null);
       if (onlyWeights) { gl.bindBuffer(gl.ARRAY_BUFFER, g.bufs.j); gl.bufferData(gl.ARRAY_BUFFER, Uint16Array.from(m.jnt), gl.STATIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, g.bufs.w); gl.bufferData(gl.ARRAY_BUFFER, m.wgt, gl.STATIC_DRAW); }
       else upload(g, m); }); return true; }
@@ -84,7 +86,9 @@ const VIEW = (() => {
   function poseW(it, W) { it.W = W; if (it.nJ !== Math.max(1, it.sc.joints.length)) refresh(it); const data = new Float32Array(it.nJ * 16);
     it.sc.joints.forEach((j, k) => data.set(M.m4mul(W[j], it.sc.ibm[k]), k * 16));
     if (!it.sc.joints.length) data.set(M.m4I(), 0);
-    gl.bindTexture(gl.TEXTURE_2D, it.jtex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 4, it.nJ, gl.RGBA, gl.FLOAT, data); }
+    gl.bindTexture(gl.TEXTURE_2D, it.jtex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 4, it.nJ, gl.RGBA, gl.FLOAT, data); uploadPC(it); }
+  /* màu + ẩn/hiện theo bộ phận: cột thứ 5 của texture khớp (rgb màu, a = hiện) */
+  function uploadPC(it) { const pc = it.sc._partCol; const d = new Float32Array(it.nJ * 4); if (pc && pc.length === it.sc.joints.length * 4) d.set(pc); else d.fill(1); it._pcv = it.sc._partVer; gl.bindTexture(gl.TEXTURE_2D, it.jtex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 4, 0, 1, it.nJ, gl.RGBA, gl.FLOAT, d); }
   function worldLerp(sc, anim, k0, k1, u) { const tr = new Map(); for (const [j, t] of anim.tracks) { const o = {};
       if (t.r) o.r = Float32Array.from(M.qslerp(Array.from(t.r.subarray(k0 * 4, k0 * 4 + 4)), Array.from(t.r.subarray(k1 * 4, k1 * 4 + 4)), u));
       if (t.t) o.t = Float32Array.from([0, 1, 2].map(c => t.t[k0 * 3 + c] * (1 - u) + t.t[k1 * 3 + c] * u)); tr.set(j, o); }
@@ -111,14 +115,14 @@ const VIEW = (() => {
   function draw() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2), w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-    gl.viewport(0, 0, w, h); gl.clearColor(0.105, 0.115, 0.135, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
+    gl.viewport(0, 0, w, h); if (opts.flat) gl.clearColor(0, 0, 0, 1); else gl.clearColor(0.105, 0.115, 0.135, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
     const VP = Float32Array.from(camMat());
     if (opts.mesh || opts.wire) { gl.useProgram(progSkin); gl.uniformMatrix4fv(uni(progSkin, 'uVP'), false, VP);
       for (const it of items) { if (!it.visible) continue; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, it.jtex); gl.uniform1i(uni(progSkin, 'uJ'), 0);
-        gl.uniform3fv(uni(progSkin, 'uOff'), it.offset); const heat = opts.heat && it.wsel >= 0; gl.uniform1i(uni(progSkin, 'uSel'), heat ? it.wsel : -1);
-        if (opts.mesh) { gl.uniform1i(uni(progSkin, 'uMode'), heat ? 1 : 0); gl.uniform1f(uni(progSkin, 'uAlpha'), opts.xray ? 0.35 : it.alpha);
+        if (it._pcv !== it.sc._partVer) uploadPC(it); gl.uniform1i(uni(progSkin, 'uPart'), (opts.partColor && !opts.flat ? 1 : 0) | (it.sc._partHide ? 2 : 0)); gl.uniform3fv(uni(progSkin, 'uOff'), it.offset); const heat = opts.heat && it.wsel >= 0; gl.uniform1i(uni(progSkin, 'uSel'), heat ? it.wsel : -1);
+        if (opts.mesh) { gl.uniform1i(uni(progSkin, 'uMode'), opts.flat ? 2 : heat ? 1 : 0); gl.uniform1f(uni(progSkin, 'uAlpha'), opts.xray ? 0.35 : it.alpha);
           if (opts.xray || it.alpha < 1) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); } else { gl.disable(gl.BLEND); gl.depthMask(true); }
-          for (const g of it.gpu) { const c = it.tint ? it.tint : g.color; gl.uniform4fv(uni(progSkin, 'uCol'), c);
+          for (const g of it.gpu) { const c = opts.flat ? [1, 1, 1, 1] : it.tint ? it.tint : g.color; gl.uniform4fv(uni(progSkin, 'uCol'), c);
             gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, g.tex); gl.uniform1i(uni(progSkin, 'uTex'), 1); gl.uniform1i(uni(progSkin, 'uHasTex'), g.tex && !heat ? 1 : 0);
             gl.bindVertexArray(g.vao); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, g.ib); gl.drawElements(gl.TRIANGLES, g.count, gl.UNSIGNED_INT, 0); } }
         if (opts.wire) { gl.uniform1i(uni(progSkin, 'uMode'), 2); gl.uniform4fv(uni(progSkin, 'uCol'), [0.55, 0.85, 1, 0.35]); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
@@ -132,8 +136,8 @@ const VIEW = (() => {
       L.push([0, g0, 0, 0.9, 0.3, 0.3, 1], [0.3, g0, 0, 0.9, 0.3, 0.3, 1], [0, g0, 0, 0.3, 0.5, 0.95, 1], [0, g0, 0.3, 0.3, 0.5, 0.95, 1]); }
     const Lt = [];   // vẽ trên cùng
     if (opts.skeleton) for (const it of items) { if (!it.visible || !it.W) continue; const js = new Set(it.sc.joints); const H = it.hgt || (it.hgt = SK.height(it.sc).h || 1);
-      for (const j of it.sc.joints) { const p = it.sc.nodes[j].parent; if (p == null || !js.has(p)) continue; const a = M.add(M.m4pos(it.W[p]), it.offset), b = M.add(M.m4pos(it.W[j]), it.offset);
-        const s = SK.sideOf(it.sc.nodes[j].name); const sel = opts.selJoint === p && opts.selItem === it; let c = s === 'L' ? [0.3, 0.85, 1, 1] : s === 'R' ? [1, 0.55, 0.3, 1] : [0.95, 0.9, 0.4, 1]; if (sel) c = [1, 1, 1, 1];
+      const pc = it.sc._partCol, hid = it.sc._partHide; for (const j of it.sc.joints) { const p = it.sc.nodes[j].parent; if (p == null || !js.has(p)) continue; const kj = it.sc._jk ? it.sc._jk.get(j) : -1; if (hid && pc && kj >= 0 && pc[kj * 4 + 3] < 0.5) continue; const a = M.add(M.m4pos(it.W[p]), it.offset), b = M.add(M.m4pos(it.W[j]), it.offset);
+        const s = SK.sideOf(it.sc.nodes[j].name); const sel = opts.selJoint === p && opts.selItem === it; let c = s === 'L' ? [0.3, 0.85, 1, 1] : s === 'R' ? [1, 0.55, 0.3, 1] : [0.95, 0.9, 0.4, 1]; if (opts.partColor && pc && kj >= 0) c = [pc[kj * 4], pc[kj * 4 + 1], pc[kj * 4 + 2], 1]; if (sel) c = [1, 1, 1, 1];
         if (opts.boneStyle === 'octa') { const d = M.sub(b, a), l = M.len(d); if (l < 1e-6) continue; const dn = M.scl(d, 1 / l); let u = Math.abs(dn[1]) < 0.9 ? M.norm(M.cross(dn, [0, 1, 0])) : M.norm(M.cross(dn, [1, 0, 0])); const v = M.cross(dn, u);
           const r = Math.min(0.1 * l, 0.03 * H), m = M.add(a, M.scl(dn, 0.18 * l)); const cs = [M.add(m, M.scl(u, r)), M.add(m, M.scl(v, r)), M.add(m, M.scl(u, -r)), M.add(m, M.scl(v, -r))];
           for (let i = 0; i < 4; i++) Lt.push([...a, ...c], [...cs[i], ...c], [...cs[i], ...c], [...b, ...c], [...cs[i], ...c], [...cs[(i + 1) % 4], ...c]); }
@@ -174,6 +178,13 @@ const VIEW = (() => {
     cv.addEventListener('dblclick', () => frameAll()); }
   function pan(dx, dy) { const s = cam.dist * 0.0016; const right = [Math.cos(cam.yaw), 0, -Math.sin(cam.yaw)]; const up = M.norm(M.cross(right, viewDir())); cam.tgt = M.add(cam.tgt, M.add(M.scl(right, -dx * s), M.scl(up, -dy * s * -1))); }
   const snapshot = () => cv.toDataURL('image/png');
+  /* vẽ riêng 1 nhóm item (ẩn phần còn lại, tuỳ chọn tô phẳng / bỏ lưới, khung xương, lớp phủ) rồi trả lại trạng thái */
+  function drawWith(o = {}) { const vis = items.map(it => it.visible), sv = { ...opts }, ov = { lines: overlay.lines, points: overlay.points, handles: overlay.handles, big: overlay.big, depthLines: overlay.depthLines };
+    try { if (o.only) items.forEach(it => { it.visible = o.only.includes(it); }); if (o.flat) { opts.flat = true; opts.xray = false; opts.heat = false; } if (o.grid === false) opts.grid = false; if (o.skeleton === false) opts.skeleton = false; if (o.wire === false) opts.wire = false;
+      if (o.overlays === false) { overlay.lines = []; overlay.points = []; overlay.handles = []; overlay.big = []; overlay.depthLines = []; } draw();
+      if (o.read) { const w = cv.width, h = cv.height, px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); return { w, h, px }; }
+      if (o.url) return cv.toDataURL('image/png'); return null; }
+    finally { items.forEach((it, i) => { it.visible = vis[i]; }); Object.assign(opts, sv); opts.flat = sv.flat || false; Object.assign(overlay, ov); } }
   const setTool = t => { tool = t; cv.style.cursor = t ? 'crosshair' : ''; };
-  return { init, add, refresh, projector, clear, remove, pose, poseW, draw, frameAll, focus, items, cam, overlay, opts, snapshot, project, rayAt, onPlane, viewDir, setView, setTool, eyeOf, get canvas() { return cv; } };
+  return { init, add, refresh, projector, drawWith, clear, remove, pose, poseW, draw, frameAll, focus, items, cam, overlay, opts, snapshot, project, rayAt, onPlane, viewDir, setView, setTool, eyeOf, get canvas() { return cv; } };
 })();
