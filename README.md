@@ -1,70 +1,44 @@
-# Bvh — Video mocap → BVH · GLB · FBX cho Mixamo / Tripo
+# bvh.html — Video mocap → BVH · GLB · FBX (Mixamo / Tripo)
 
-Công cụ web một file duy nhất: quay video (hoặc camera trực tiếp) rồi trích chuyển động
-thành BVH, GLB và FBX cho rig Mixamo và Tripo. Mở `bvh.html` (hoặc `index.html`,
-bản giống hệt) bằng Chrome hoặc Edge là dùng được, không cần cài đặt.
+Ứng dụng web một file (mở `bvh.html` hoặc `index.html` bằng Chrome/Edge), chạy hoàn toàn trên trình duyệt.
 
-## Tính năng chính
+## Tính năng
+- **Mocap từ video / camera** (MediaPipe Pose): lọc nhiễu, root motion, khoá chân, vòng lặp tự cắt chu kỳ.
+- **Xuất BVH, GLB, FBX 7.4 nhị phân** cho rig Mixamo, Tripo, Unreal, BVH; viewport đọc lại và so sánh file xuất.
+- **Dựng xương theo tỉ lệ**: người thường, anh hùng, trẻ em, thấp lùn (dwarf), chibi 3 / 2.5 / 2 / 1.6 đầu; ngón tay, tai, đuôi, tóc.
+- **Khớp xương vào mesh chưa rig** (GLB / FBX / OBJ): tự đo đáy chậu, vai, cổ, góc tay.
+- **Gắn da + weight**: nhiệt/khuếch tán, bao, cứng; cọ vẽ weight, làm mượt, đối xứng, thử uốn, clip ROM.
+- **IK / FK**: vòng xoay FK, IK 2 xương có cực, FABRIK, CCD, nhìn theo, lớp IK sống + nướng, gương, chép/dán, hoàn tác; giới hạn khớp, động lực phụ (đuôi/tóc/tràng hạt), trọng tâm, 12 tư thế dựng sẵn, thư viện tư thế, nội suy A→B.
+- **Mẫu hòa thượng chibi**: kiểu tỉ lệ lấy từ rig nhân vật mẫu; khớp mesh theo kiểu mẫu.
+- **Định nghĩa rig vài cú chạm** (bản đồ cơ thể, tự đối xứng, kiểm tra, lưu/mở JSON) và **hình điều khiển xương** 16 kiểu có tự đối xứng.
+- **Remap animation** giữa Mixamo / Tripo / Unreal / BVH / rig tuỳ ý (căn T↔A-pose, lật gương, root theo chiều cao hông) + đổi tên xương theo chuẩn.
+- **Auto-Rig offline** (voxel + dò hướng + đo / theo mẫu), **Smart Rig** (Z-up, cm, lộn ngược, nhìn −Z, tên lỗi, A→T-pose, chuẩn hoá trục), **11 preset rig**, **14 module xương**, **ràng buộc** (nhìn theo, chép xoay, không xuyên sàn, gắn theo xương, xoắn), lăn bàn chân, remap hàng loạt.
+- **Chụp frame & kiểm thử hình**: chụp PNG, bảng frame, so bóng mesh GLB/FBX đọc lại (IoU) và khớp BVH chiếu màn hình.
+- **Bộ kiểm thử trong trang** (tab 5): 243 mục, nhóm A–N.
 
-- **Nguồn chuyển động:** video, camera trực tiếp, 6 động tác mẫu có sẵn (đi, ngồi xổm,
-  nhảy, vẫy tay, đá, xoay người), hoặc mở file BVH/JSON có sẵn.
-- **Rig đích:** Mixamo, Tripo (gốc Armature), Mixamo không tiền tố, Unreal, BVH cổ điển.
-  Có thể nạp model GLB/FBX của mình làm rig đích và giải mocap lên đó.
-- **Giải và lọc:** lọc nhiễu, lấp điểm khớp bị mất, loại điểm nhảy bất thường; đặt nhân
-  vật đứng đúng mặt đất, tạo root motion theo chân trụ; khoá chân chống trượt; hông tự
-  hạ khi chân bị duỗi quá tầm với; clip lặp tự cắt còn đúng một chu kỳ.
-- **Xuất file:** BVH (đơn vị cm, m hoặc inch); GLB (giữ nguyên model gốc, chỉ thay
-  animation); FBX nhị phân 7.4 có mesh, skin, texture và nhiều clip.
-- **Viewport xem lại:** nút “Xuất BVH + GLB + FBX, đọc lại & kiểm thử” đọc lại đúng
-  các file vừa xuất và cho chạy cạnh nhau trên 3 viewport để so sánh.
-- **Tab 6 · Xương:** tạo xương chibi và thấp lùn — người thường 7.5 đầu, anh hùng 8.5,
-  trẻ em 5.5, dwarf 4.2, chibi 3 / 2.5 / 2 / 1.6 đầu; 15 thanh chỉnh trực tiếp; xương
-  phụ 5 ngón × 3 đốt, tai; bộ tên xương Mixamo / Tripo / Unreal / BVH; tự đo mesh
-  chưa rig (GLB/FBX/OBJ) rồi dựng xương khớp với mesh; mocap tự giải lại lên rig
-  chibi mới.
-- **Tab 7 · Da & weight:** gắn da vào xương (nhiệt/khuếch tán, theo khoảng cách, hoặc
-  cứng); tách trái/phải, đầu cứng, tối đa 4 xương mỗi đỉnh; cọ vẽ weight; làm mượt,
-  chuẩn hoá, đối xứng weight; kiểm tra uốn khuỷu/gối 90° và clip ROM 8 giây.
-- **Tab 8 · IK / FK:** FK kéo vòng X/Y/Z + thanh trượt Euler; IK tay nắm cổ tay/cổ
-  chân/đầu, khuỷu/gối, giải FABRIK hoặc CCD; lớp IK sống ghim tay/chân suốt clip,
-  trộn FK ↔ IK, xuất file tự ghi IK thành FK; lật gương, chép/dán tư thế, hoàn tác.
-- **Giao diện:** menu phải có thanh cuộn luôn hiện, mục gập/mở được; trên điện thoại
-  viewport ở trên, menu ở dưới tự cuộn riêng.
+## Cấu trúc
+- `bvh.html`, `index.html` — bản dựng sẵn (giống nhau).
+- `src/` — mã nguồn: `00_shell.html` + các module JS `01_math` … `13_ui_rig`.
+- `build.py` — ghép `src/` thành `bvh.html` / `index.html`: `python3 build.py`.
+- `tools/run_pw.py` — chạy kiểm thử headless (Playwright + Chrome): `python3 tools/run_pw.py --tests`.
+- `tools/fbxread.py` — đọc / kiểm tra cấu trúc FBX nhị phân.
+- `samples/` — file mẫu đã xuất và một mesh chibi chưa rig để thử.
 
-## Kiểm thử
+## Lưu ý
+- Lần đầu phân tích video cần mạng để tải MediaPipe.
+- Mixamo không nhận tải animation lên; dùng GLB/FBX xuất ra trực tiếp trong Blender / Unity / Unreal.
 
-Bộ kiểm thử tích hợp trong trang (nút “Kiểm thử”): **177 mục — 171 PASS, 2 WARN,
-0 FAIL, điểm 99** (đã chạy kiểm chứng lại ngày 2026-12-04). 2 WARN là độ rung ở bàn
-chân trong clip đi bộ mẫu. Đọc lại file vừa xuất: sai lệch vị trí khớp BVH 0,002 mm,
-GLB 0,0001 mm, FBX 0,001 mm so với bản gốc.
 
-## Dùng mã nguồn
+## Sửa tay + nhân vật chuẩn (hòa thượng)
+- Nhân vật chuẩn `assets/hoathuong2.glb` (bản của nhân vật trên Drive) được nhúng sẵn vào `index.html`; trang mở là nạp nhân vật này. Mọi kiểm thử chụp frame dùng nó.
+- `src/20_arms.js` (ARMS): chuyển các phép đo tay của `rigclaude_test.py` (repo nguyenvu16592bb/Blender) sang JS. Kết quả khớp Python 6/6 số. Phần sửa gồm: dời khuỷu về ~50% chiều dài tay, gắn lại da riêng vùng tay, IK giữ quỹ đạo cổ tay, bỏ pop, làm mượt, khuỷu không duỗi đơ, cổ tay trễ theo quán tính, đẩy tay khỏi thân, nối vòng lặp.
+- Nhóm kiểm thử **O** (22 hàng): hòa thượng gốc → đã sửa, Mixamo, Tripo, khứ hồi GLB, chụp 8 frame trước/sau.
+- rigclaude_test.py (Python) trên GLB: bản gốc 80 điểm / 17 FAIL; bản xuất lại chưa sửa 81 / 16; bản đã sửa tay **84 / 12** (`tools/rigclaude_*.json`).
 
-```bash
-python3 build.py        # dựng lại bvh.html từ src/
-```
-
-- `src/00_shell.html` + `src/01_math.js` … `src/13_ui_rig.js`: mã nguồn của trang.
-- `fbxread.py`: đọc/kiểm tra cấu trúc file FBX.
-- `run_pw.py`: chạy trang + bộ kiểm thử bằng Playwright (đường dẫn trong file trỏ
-  tới môi trường gốc, chỉnh lại cho máy của bạn trước khi chạy).
-
-## File mẫu
-
-- `mau_xuat/walk_tripo.bvh`: clip đi bộ mẫu đã xuất cho rig Tripo.
-- Các file mẫu nhị phân (`walk_tripo.glb`, `walk_mixamo.glb`, `walk_tripo.fbx`,
-  `walk_mixamo.fbx`, `chibi_chua_rig_A_pose.glb`) nằm trong
-  `bvh_ma_nguon_v2.zip` ở repo này (file zip gốc), dùng thử phần “Đo mesh & tạo
-  xương khớp”.
-
-## Giới hạn cần biết
-
-- Lần đầu phân tích video cần có mạng để tải MediaPipe; sau đó trang chạy hoàn toàn
-  trên máy bạn (trình duyệt lưu cache).
-- File FBX xuất ra chưa được mở kiểm tra trong Blender, Unity hay Unreal.
-- Chỉ dùng một camera nên chiều sâu (động tác tiến/lùi về phía camera) kém chính xác
-  hơn chiều ngang.
-- Mixamo không cho tải animation lên — dùng file GLB/FBX xuất ra trực tiếp trong
-  engine hoặc Blender.
-- Weight tự động tính theo khoảng cách tới xương rồi làm mượt trên lưới, không phải
-  bone heat chính xác như Blender.
+## Bộ phận cơ thể · 5 vùng
+- `src/22_parts.js` (PARTS): chia xương thành Đầu · Thân · Tay (trái/phải) · Chân (trái/phải) · Phụ kiện. Thứ tự xét: vai trò xương → lan xuống xương con → tên (tai, tóc, đuôi, cánh, vũ khí, tràng hạt, vạt áo…). Rig không có tên chuẩn thì chia theo cấu trúc cây: nhánh vươn cao nhất là cột sống, nhánh rẽ đi xuống là chân, rẽ ngang là tay.
+- Viewport: tô màu theo bộ phận (shader đọc màu theo từng xương), ẩn hoặc cô lập bộ phận (ẩn cả mesh lẫn xương), hộp bao, nhãn, đưa camera tới bộ phận, chọn xương gốc.
+- Weight: thống kê đỉnh / diện tích / chiều cao từng bộ phận. Bắt và sửa weight dính sai bộ phận (tay↔chân, đầu↔chân, trái↔phải; riêng vùng sát đường giữa như vạt áo, đáy quần thì cho phép trộn trái/phải).
+- Animation theo bộ phận: ghép clip (vùng chọn lấy từ clip B), đóng băng, đưa về tư thế nghỉ, phóng đại biên độ, làm mượt, soi gương trái→phải lệch ½ nhịp, đo độ hoạt động + rung.
+- Định nghĩa bộ phận: gán tay (kèm xương con), xuất / nhập JSON.
+- Nhóm kiểm thử **P** (17 hàng).
