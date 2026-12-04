@@ -71,8 +71,13 @@ const VIEW = (() => {
     items.push(it); return it;
   }
   /* nạp lại dữ liệu đỉnh (sau khi gắn da / vẽ weight / đổi mesh). onlyWeights: chỉ jnt+wgt */
-  function refresh(it, onlyWeights = false) { if (it.gpu.length !== it.sc.meshes.length) return false;
+  function refresh(it, onlyWeights = false) {
+    // cập nhật nJ TRƯỚC khi kiểm tra gpu: attach vũ khí thêm khớp + mesh cùng
+    // lúc (74: ADV.addBone + sc.meshes.push) — nếu trả false sớm mà chưa cập
+    // nhật nJ thì poseW viết vào buffer quá nhỏ và ném RangeError
+    // (1 pageerror thoáng qua ở lần gắn vũ khí đầu tiên, đã đo thật)
     if (it.nJ !== Math.max(1, it.sc.joints.length)) { it.nJ = Math.max(1, it.sc.joints.length); gl.bindTexture(gl.TEXTURE_2D, it.jtex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 5, it.nJ, 0, gl.RGBA, gl.FLOAT, null); }
+    if (it.gpu.length !== it.sc.meshes.length) return false;
     it.sc.meshes.forEach((m, i) => { const g = it.gpu[i]; g.mesh = m; gl.bindVertexArray(null);
       if (onlyWeights) { gl.bindBuffer(gl.ARRAY_BUFFER, g.bufs.j); gl.bufferData(gl.ARRAY_BUFFER, Uint16Array.from(m.jnt), gl.STATIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, g.bufs.w); gl.bufferData(gl.ARRAY_BUFFER, m.wgt, gl.STATIC_DRAW); }
       else upload(g, m); }); return true; }

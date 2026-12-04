@@ -50,7 +50,7 @@ const PARTS = (() => {
     for (const j of sc.joints) if (!part.has(j)) { part.set(j, 'torso'); why.set(j, 'gốc'); }
     return { part, why }; }
   function apply(sc, o = {}) { const { part } = classify(sc); sc._parts = part; sc._jk = new Map(sc.joints.map((j, k) => [j, k])); const hidden = sc._partHidden || new Set(); const pc = new Float32Array(sc.joints.length * 4);
-    sc.joints.forEach((j, k) => { const p = part.get(j), c = COL[p]; pc.set([c[0], c[1], c[2], hidden.has(p) ? 0 : 1], k * 4); }); sc._partCol = pc; sc._partHide = hidden.size > 0; sc._partVer = (sc._partVer || 0) + 1; return part; }
+    sc.joints.forEach((j, k) => { const p = part.get(j), c = COL[p]; pc.set([c[0], c[1], c[2], hidden.has(p) ? 0 : 1], k * 4); }); sc._partCol = pc; sc._partHide = hidden.size > 0; sc._partVer = (sc._partVer || 0) + 1; sc._partMode = 'v6'; return part; }
   const partsOf = sc => sc._parts || apply(sc);
   const bonesOf = (sc, p) => sc.joints.filter(j => partsOf(sc).get(j) === p || REGION[partsOf(sc).get(j)] === p);
   function setHidden(sc, set) { sc._partHidden = new Set(set); apply(sc); }
@@ -79,8 +79,352 @@ const PARTS = (() => {
   function fixLeaks(sc, thr = 0.0) { const part = partsOf(sc); let n = 0; for (const m of sc.meshes) { const { part: vp } = vertexParts(sc, m); const nv = m.pos.length / 3; const mid = midOK(sc, m);
       for (let v = 0; v < nv; v++) { const own = LIST[vp[v]]; let s = 0, hit = false; for (let c = 0; c < 4; c++) { const w = m.wgt[v * 4 + c]; const p = part.get(sc.joints[m.jnt[v * 4 + c]]); if (w > thr && FORBID(own, p) && !(mid[v] && sideOnly(own, p))) { m.wgt[v * 4 + c] = 0; hit = true; } s += m.wgt[v * 4 + c]; }
         if (hit) { n++; if (s > 1e-9) for (let c = 0; c < 4; c++) m.wgt[v * 4 + c] /= s; } } } if (n) { sc.extra = Object.assign({}, sc.extra); delete sc.extra.gltf; } return n; }
+  /* ================= PHÂN VÙNG CON · v8 Đội R =================
+     5 loại chính Đầu · Cổ · Tay · Chân · Thân, 28 vùng con (tay/chân tách trái/phải).
+     - Xương → vùng con: theo vai trò (SK.roles) → theo tên (tóc/râu/mũ, ngón) → lan xuống
+       xương con → hình học (rig lạ: chia đoạn theo chuỗi xương dài nhất).
+     - Đỉnh → vùng con: xương trội trong vùng v6 của đỉnh (xương có weight lớn nhất mà
+       thuộc đúng vùng v6 đó — khớp quy tắc v6), rồi hiệu chỉnh hình học cho Đầu/Thân/Cổ:
+       · mũ: y > đỉnh đầu + 0,005·H (hòa thượng = 0, đo thật: không đỉnh nào vượt đỉnh đầu)
+       · cổ: dải y [cổ − 0,03·H, đầu], trước/sau chia theo z của xương cổ (hòa thượng 20/10)
+       · thân: y < vai cột sống → hông; còn lại trước/sau chia theo z đường cột sống
+         (ngực = trước + trên ngực, bụng = trước + dưới ngực, lưng = sau)
+       · tóc/râu: CHỈ theo tên xương/mesh (tóc, râu, mũ) — hình học không tách được
+         tóc khỏi sọ trên mesh liền khối: đo thật, góc hộp sọ chibi có ρ tới 1,51 và
+         cằm trước tới z +0,30 nên mọi ngưỡng “vỏ ngoài” đều nhận nhầm mặt thành râu/tóc.
+         Hòa thượng trọc → tóc = râu = 0 đỉnh, báo rõ, không bịa.
+     - Vùng con dùng chung xương (gáy ↔ trước cổ, lưng ↔ ngực/bụng): xương vẫn tính cho
+       vùng chính; vùng dùng chung lấy cùng tập xương khi ghép clip/gương/xuất.
+     - Tương thích v6: mọi vùng con có đúng 1 vùng cha (SUB_PARENT); tổng đỉnh các vùng
+       con của 1 vùng v6 = đúng số đỉnh vùng v6 đó; PARTS.leaks / fixLeaks không đổi. */
+  const TYPES = ['head', 'neck', 'arm', 'leg', 'torso'];
+  const TYPE_NAME = { head: 'Đầu', neck: 'Cổ', arm: 'Tay', leg: 'Chân', torso: 'Thân' };
+  const SUB = ['head_face', 'head_hair', 'head_beard', 'head_hat', 'neck_front', 'neck_back',
+    'arm_shoulder_L', 'arm_upper_L', 'arm_fore_L', 'arm_hand_L', 'arm_fingers_L',
+    'arm_shoulder_R', 'arm_upper_R', 'arm_fore_R', 'arm_hand_R', 'arm_fingers_R',
+    'leg_thigh_L', 'leg_calf_L', 'leg_foot_L', 'leg_toes_L',
+    'leg_thigh_R', 'leg_calf_R', 'leg_foot_R', 'leg_toes_R',
+    'torso_chest', 'torso_belly', 'torso_back', 'torso_hips'];
+  const SUBLIST = SUB.concat(['extra']);
+  const SUB_IDX = Object.fromEntries(SUBLIST.map((s, i) => [s, i]));
+  const SUB_PARENT = { head_face: 'head', head_hair: 'head', head_beard: 'head', head_hat: 'head', neck_front: 'head', neck_back: 'head',
+    arm_shoulder_L: 'arm_L', arm_upper_L: 'arm_L', arm_fore_L: 'arm_L', arm_hand_L: 'arm_L', arm_fingers_L: 'arm_L',
+    arm_shoulder_R: 'arm_R', arm_upper_R: 'arm_R', arm_fore_R: 'arm_R', arm_hand_R: 'arm_R', arm_fingers_R: 'arm_R',
+    leg_thigh_L: 'leg_L', leg_calf_L: 'leg_L', leg_foot_L: 'leg_L', leg_toes_L: 'leg_L',
+    leg_thigh_R: 'leg_R', leg_calf_R: 'leg_R', leg_foot_R: 'leg_R', leg_toes_R: 'leg_R',
+    torso_chest: 'torso', torso_belly: 'torso', torso_back: 'torso', torso_hips: 'torso' };
+  const SUB_TYPE = {}; for (const s of SUB) SUB_TYPE[s] = s.startsWith('head_') ? 'head' : s.startsWith('neck_') ? 'neck' : s.startsWith('arm_') ? 'arm' : s.startsWith('leg_') ? 'leg' : 'torso';
+  const SUB_NAME = { head_face: 'Mặt', head_hair: 'Tóc', head_beard: 'Râu', head_hat: 'Mũ', neck_front: 'Trước cổ', neck_back: 'Gáy',
+    arm_shoulder_L: 'Vai trái', arm_upper_L: 'Cánh tay trái', arm_fore_L: 'Cẳng tay trái', arm_hand_L: 'Bàn tay trái', arm_fingers_L: 'Ngón tay trái',
+    arm_shoulder_R: 'Vai phải', arm_upper_R: 'Cánh tay phải', arm_fore_R: 'Cẳng tay phải', arm_hand_R: 'Bàn tay phải', arm_fingers_R: 'Ngón tay phải',
+    leg_thigh_L: 'Đùi trái', leg_calf_L: 'Cẳng chân trái', leg_foot_L: 'Bàn chân trái', leg_toes_L: 'Ngón chân trái',
+    leg_thigh_R: 'Đùi phải', leg_calf_R: 'Cẳng chân phải', leg_foot_R: 'Bàn chân phải', leg_toes_R: 'Ngón chân phải',
+    torso_chest: 'Ngực', torso_belly: 'Bụng', torso_back: 'Lưng', torso_hips: 'Hông' };
+  const SUB_COL = { head_face: [1, 0.82, 0.25], head_hair: [0.45, 0.3, 0.15], head_beard: [0.85, 0.85, 0.85], head_hat: [0.65, 0.25, 0.85],
+    neck_front: [1, 0.62, 0.35], neck_back: [0.8, 0.45, 0.12],
+    arm_shoulder_L: [0.25, 0.7, 1], arm_upper_L: [0.15, 0.5, 0.9], arm_fore_L: [0.45, 0.8, 1], arm_hand_L: [0.75, 0.9, 1], arm_fingers_L: [0.95, 0.97, 1],
+    arm_shoulder_R: [1, 0.45, 0.3], arm_upper_R: [0.9, 0.3, 0.2], arm_fore_R: [1, 0.65, 0.45], arm_hand_R: [1, 0.85, 0.7], arm_fingers_R: [1, 0.95, 0.9],
+    leg_thigh_L: [0.45, 0.4, 1], leg_calf_L: [0.35, 0.3, 0.85], leg_foot_L: [0.6, 0.55, 1], leg_toes_L: [0.8, 0.78, 1],
+    leg_thigh_R: [1, 0.35, 0.75], leg_calf_R: [0.85, 0.25, 0.6], leg_foot_R: [1, 0.55, 0.85], leg_toes_R: [1, 0.75, 0.9],
+    torso_chest: [0.35, 0.8, 0.45], torso_belly: [0.2, 0.62, 0.32], torso_back: [0.6, 0.88, 0.62], torso_hips: [0.12, 0.45, 0.25] };
+  const SUB_DEFAULT = { head: 'head_face', torso: 'torso_belly', arm_L: 'arm_upper_L', arm_R: 'arm_upper_R', leg_L: 'leg_thigh_L', leg_R: 'leg_thigh_R', extra: null };
+  const FINGER_RE = /index|middle|ring|pinky|thumb|finger/i;
+  const HAIR_RE = /hair|toc\b|tóc/i, BEARD_RE = /beard|goatee|moustache|mustache|râu/i, HAT_RE = /hat|helmet|\bmu\b|nón/i;
+  const FACE_BONE_RE = /jaw|eye|ear|nose|mouth|lip|brow|cheek|face/i;
+  const mirrorSubId = s => /_L$/.test(s) ? s.slice(0, -1) + 'R' : /_R$/.test(s) ? s.slice(0, -1) + 'L' : s;
+  /* xương → vùng con (cache theo _partVer của v6: đổi gán tay → apply() tăng _partVer → tính lại) */
+  function subClassify(sc) {
+    if (sc._subParts && sc._subCacheVer === sc._partVer) return { sub: sc._subParts, why: sc._subWhy, jointSet: sc._subJointSet };
+    const { part } = classify(sc); const R = SK.roles(sc); const W = SK.worldRest(sc), H = SK.height(sc).h || 1;
+    const sub = new Map(), why = new Map(); const put = (j, s, w) => { sub.set(j, s); why.set(j, w); };
+    const y = j => j != null ? M.m4pos(W[j])[1] : null;
+    const ROLE_SUB = { head: 'head_face', neck: 'neck_front', hips: 'torso_hips', spine: 'torso_belly', chest: 'torso_chest',
+      shoulder_L: 'arm_shoulder_L', upperarm_L: 'arm_upper_L', lowerarm_L: 'arm_fore_L', hand_L: 'arm_hand_L',
+      shoulder_R: 'arm_shoulder_R', upperarm_R: 'arm_upper_R', lowerarm_R: 'arm_fore_R', hand_R: 'arm_hand_R',
+      upperleg_L: 'leg_thigh_L', lowerleg_L: 'leg_calf_L', foot_L: 'leg_foot_L', toe_L: 'leg_toes_L',
+      upperleg_R: 'leg_thigh_R', lowerleg_R: 'leg_calf_R', foot_R: 'leg_foot_R', toe_R: 'leg_toes_R' };
+    for (const [r, j] of Object.entries(R)) if (j != null && ROLE_SUB[r]) put(j, ROLE_SUB[r], 'vai trò ' + r);
+    // tên tóc/râu/mũ ghi đè vai trò (xương “HeadHair” vẫn mang vai trò head)
+    for (const j of sc.joints) { const nm = sc.nodes[j].name;
+      if (HAIR_RE.test(nm)) put(j, 'head_hair', 'tên tóc'); else if (BEARD_RE.test(nm)) put(j, 'head_beard', 'tên râu'); else if (HAT_RE.test(nm)) put(j, 'head_hat', 'tên mũ'); }
+    // ngón: theo tên; không có tên thì xương con của bàn tay có tên ngón
+    for (const j of sc.joints) { const nm = sc.nodes[j].name; if (!FINGER_RE.test(nm)) continue; const sd = SK.sideOf(nm) || (sc.nodes[j].parent != null ? (sub.get(sc.nodes[j].parent) || '').slice(-1) : '');
+      if (sd === 'L' || sd === 'R') put(j, 'arm_fingers_' + sd, 'tên ngón'); }
+    const js = new Set(sc.joints); const kids = j => sc.nodes[j].children.filter(c => js.has(c));
+    const order = []; const roots = sc.joints.filter(j => !js.has(sc.nodes[j].parent)); const st = [...roots]; while (st.length) { const j = st.shift(); order.push(j); st.push(...kids(j)); }
+    // lan xuống con (cha trước con sau): chi/bàn tay/đầu kế thừa; thân/cổ không kế thừa (chia theo cao độ)
+    for (const j of order) { if (sub.has(j)) continue; const par = sc.nodes[j].parent, ps = js.has(par) ? sub.get(par) : null, pp = js.has(par) ? part.get(par) : null;
+      if (ps && (ps.startsWith('arm_') || ps.startsWith('leg_'))) { put(j, ps, 'con của ' + SUB_NAME[ps]); continue; }
+      if (ps && ps.startsWith('head_')) { put(j, FACE_BONE_RE.test(sc.nodes[j].name) ? 'head_face' : ps, 'con của đầu'); continue; }
+      if (pp === 'head' && ps === 'neck_front') { put(j, FACE_BONE_RE.test(sc.nodes[j].name) ? 'head_face' : 'neck_front', 'con của cổ'); continue; }
+      if (part.get(j) === 'extra') continue; }
+    // thân còn lại: chia theo cao độ giữa hông và ngực (xương cột sống không vai trò, vd Spine1 → ngực)
+    const hipsY = y(R.hips), chestY = y(R.chest); const tLo = hipsY ?? 0, tHi = chestY ?? (tLo + 0.3 * H);
+    for (const j of sc.joints) { if (sub.has(j) || part.get(j) !== 'torso') continue; const yy = M.m4pos(W[j])[1];
+      if (yy <= tLo + 0.02 * H) put(j, 'torso_hips', 'thân dưới'); else put(j, yy < (tLo + tHi) / 2 ? 'torso_belly' : 'torso_chest', 'cao độ thân'); }
+    // đầu còn lại (rig lạ): xương đầu thấp nhất → cổ, còn lại → mặt
+    const headBones = sc.joints.filter(j => part.get(j) === 'head' && !sub.has(j)).sort((a, b) => M.m4pos(W[a])[1] - M.m4pos(W[b])[1]);
+    headBones.forEach((j, i) => put(j, i === 0 && headBones.length > 1 ? 'neck_front' : 'head_face', 'hình học đầu'));
+    // tay/chân còn lại (rig lạ, không vai trò): chia đoạn theo chuỗi xương dài nhất của nhánh
+    const hasRoles = ['upperarm_L', 'upperarm_R', 'upperleg_L', 'upperleg_R'].some(r => R[r] != null);
+    if (!hasRoles) for (const p of ['arm_L', 'arm_R', 'leg_L', 'leg_R']) {
+      const bones = sc.joints.filter(j => part.get(j) === p && !sub.has(j)); if (!bones.length) continue;
+      const bset = new Set(bones); const root = bones.find(j => !bset.has(sc.nodes[j].parent)) || bones[0];
+      const chain = [root]; for (let cur = root; ;) { const nx = kids(cur).filter(c => bset.has(c)).sort((a, b) => subChainLen(b) - subChainLen(a))[0]; if (nx == null) break; chain.push(nx); cur = nx; }
+      function subChainLen(j) { let n = 0; for (const c of kids(j)) if (bset.has(c)) n = Math.max(n, 1 + subChainLen(c)); return n; }
+      const frac = new Map(chain.map((j, i) => [j, chain.length > 1 ? i / (chain.length - 1) : 0]));
+      const fill = (j, f0, d) => { if (!frac.has(j)) frac.set(j, Math.min(1, f0 + 0.08 * d)); kids(j).filter(c => bset.has(c)).forEach(c => fill(c, frac.get(j), d + 1)); };
+      chain.forEach(j => fill(j, frac.get(j), 0));
+      const sd = p.slice(-1), isArm = p.startsWith('arm');
+      for (const j of bones) { const f = frac.get(j) ?? 0; const s = isArm ? (f < 0.3 ? 'arm_shoulder_' : f < 0.55 ? 'arm_upper_' : f < 0.8 ? 'arm_fore_' : f < 0.92 ? 'arm_hand_' : 'arm_fingers_') + sd
+        : (f < 0.35 ? 'leg_thigh_' : f < 0.7 ? 'leg_calf_' : f < 0.88 ? 'leg_foot_' : 'leg_toes_') + sd; put(j, s, 'hình học nhánh'); } }
+    // gán tay v6 (partOverride) mà lệch vùng cha → về vùng con mặc định của vùng v6 đó
+    for (const j of sc.joints) { const s = sub.get(j); if (s && SUB_PARENT[s] !== part.get(j)) { const d = SUB_DEFAULT[part.get(j)]; if (d) put(j, d, 'gán tay v6'); else sub.delete(j); } }
+    // tập xương theo vùng con: vùng dùng chung (gáy, lưng) lấy cùng xương với vùng chính
+    const jointSet = new Map(SUB.map(s => [s, new Set()]));
+    for (const j of sc.joints) { const s = sub.get(j); if (s) jointSet.get(s).add(j); }
+    for (const j of jointSet.get('neck_front')) jointSet.get('neck_back').add(j);
+    for (const j of jointSet.get('torso_chest')) jointSet.get('torso_back').add(j);
+    for (const j of jointSet.get('torso_belly')) jointSet.get('torso_back').add(j);
+    sc._subParts = sub; sc._subWhy = why; sc._subJointSet = jointSet; sc._subCacheVer = sc._partVer;
+    return { sub, why, jointSet }; }
+  const subPartsOf = sc => subClassify(sc).sub;
+  const subJointSet = (sc, s) => subClassify(sc).jointSet.get(s) || new Set();
+  /* mốc hình học cho phân vùng con theo đỉnh (tính 1 lần / lần gọi, từ vai trò + tư thế nghỉ) */
+  function subAnchors(sc) {
+    const R = SK.roles(sc), W = SK.worldRest(sc), H = SK.height(sc).h || 1; const part = partsOf(sc);
+    const yj = p => sc.joints.filter(j => part.get(j) === p).map(j => M.m4pos(W[j])[1]);
+    const headYs = yj('head');
+    const hatBone = j => /hat|helmet|\bmu\b|nón/i.test(sc.nodes[j].name) || /hair|toc\b|tóc/i.test(sc.nodes[j].name);
+    const headNoHat = sc.joints.filter(j => part.get(j) === 'head' && !hatBone(j)).map(j => M.m4pos(W[j])[1]);
+    const topY = headNoHat.length ? Math.max(...headNoHat) : (R.head != null ? M.m4pos(W[R.head])[1] + 0.35 * H : 0.85 * H);
+    const headY = R.head != null ? M.m4pos(W[R.head])[1] : (headYs.length ? topY - 0.35 * H : 0.85 * H);
+    const neckY = R.neck != null ? M.m4pos(W[R.neck])[1] : (headYs.length ? Math.min(...headYs) : headY - 0.03 * H);
+    const neckZ = R.neck != null ? M.m4pos(W[R.neck])[2] : (R.head != null ? M.m4pos(W[R.head])[2] : 0);
+    const hipsY = R.hips != null ? M.m4pos(W[R.hips])[1] : 0.5 * H;
+    const spineY = R.spine != null ? M.m4pos(W[R.spine])[1] : hipsY + 0.1 * H;
+    const chestY = R.chest != null ? M.m4pos(W[R.chest])[1] : spineY + 0.2 * H;
+    const zAt = j => j != null ? M.m4pos(W[j])[2] : 0;
+    const pts = [[hipsY, zAt(R.hips)], [spineY, zAt(R.spine)], [chestY, zAt(R.chest)], [neckY, neckZ]].sort((a, b) => a[0] - b[0]);
+    const spineZ = yy => { if (yy <= pts[0][0]) return pts[0][1]; for (let i = 1; i < pts.length; i++) if (yy <= pts[i][0]) { const d = pts[i][0] - pts[i - 1][0]; if (d < 1e-9) return pts[i][1]; const t = (yy - pts[i - 1][0]) / d; return pts[i - 1][1] + t * (pts[i][1] - pts[i - 1][1]); } return pts[pts.length - 1][1]; };
+    return { H, topY, headY, neckY, neckZ, hipsY, spineY, chestY, spineZ }; }
+  /* đỉnh → vùng con (chỉ số vào SUBLIST; 'extra' cho vùng phụ kiện) */
+  function vertexSubs(sc, m) {
+    const part = partsOf(sc), sub = subPartsOf(sc), jointSet = subClassify(sc).jointSet;
+    const { part: vp } = vertexParts(sc, m); const { P } = RIG.restPN(sc, m); const A = subAnchors(sc);
+    const nv = m.pos.length / 3, out = new Uint8Array(nv), mix = new Float32Array(nv);
+    const acc = new Float32Array(SUBLIST.length);
+    for (let v = 0; v < nv; v++) {
+      const reg = LIST[vp[v]]; acc.fill(0);
+      let dom = -1, dw = -1, anyW = 0;
+      for (let c = 0; c < 4; c++) { const w = m.wgt[v * 4 + c]; if (w <= 0) continue; const j = sc.joints[m.jnt[v * 4 + c]]; const s = sub.get(j); if (s) acc[SUB_IDX[s]] += w;
+        if (part.get(j) === reg && w > dw) { dw = w; dom = j; } anyW += w; }
+      let s;
+      if (reg === 'extra') s = 'extra';
+      else if (dom < 0 || anyW <= 0) s = SUB_DEFAULT[reg];
+      else s = sub.get(dom) || SUB_DEFAULT[reg];
+      const x = P[v * 3], yy = P[v * 3 + 1], z = P[v * 3 + 2];
+      if (reg === 'head' && s !== 'extra') {
+        if (yy > A.topY + 0.005 * A.H) s = 'head_hat';
+        else if (yy >= A.neckY - 0.03 * A.H && yy <= A.headY) s = z > A.neckZ ? 'neck_front' : 'neck_back';
+      } else if (reg === 'torso') {
+        if (yy < A.spineY) s = 'torso_hips';
+        else if (z < A.spineZ(yy)) s = 'torso_back';
+        else if (yy < A.chestY) s = 'torso_belly';
+        else s = 'torso_chest';
+      }
+      out[v] = SUB_IDX[s]; let inside = 0; const set = jointSet.get(s);
+      if (set) for (let c = 0; c < 4; c++) { const w = m.wgt[v * 4 + c]; if (w > 0 && set.has(sc.joints[m.jnt[v * 4 + c]])) inside += w; }
+      mix[v] = 1 - inside; }
+    return { sub: out, mix }; }
+  /* thống kê theo vùng con (+ 'extra' ngoài 5 loại) */
+  function subStats(sc) {
+    const sub = subPartsOf(sc), res = {}; for (const s of SUBLIST) res[s] = { bones: 0, verts: 0, mixed: 0, ymin: Infinity, ymax: -Infinity };
+    for (const j of sc.joints) { const s = sub.get(j); if (s) res[s].bones++; else res.extra.bones++; }
+    for (const m of sc.meshes) { const { P } = RIG.restPN(sc, m); const { sub: vs, mix } = vertexSubs(sc, m); const nv = P.length / 3;
+      for (let v = 0; v < nv; v++) { const r = res[SUBLIST[vs[v]]]; r.verts++; if (mix[v] > 0.2) r.mixed++; r.ymin = Math.min(r.ymin, P[v * 3 + 1]); r.ymax = Math.max(r.ymax, P[v * 3 + 1]); } }
+    return res; }
+  /* hộp bao từng vùng con theo đỉnh (tư thế nghỉ) — dùng để focus camera / nhãn */
+  function subBoxes(sc) {
+    const out = {}; for (const m of sc.meshes) { const { P } = RIG.restPN(sc, m); const { sub: vs } = vertexSubs(sc, m); const nv = P.length / 3;
+      for (let v = 0; v < nv; v++) { const s = SUBLIST[vs[v]]; const q = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]; const b = out[s] || (out[s] = { min: q.slice(), max: q.slice(), c: [0, 0, 0], n: 0 });
+        for (let i = 0; i < 3; i++) { b.min[i] = Math.min(b.min[i], q[i]); b.max[i] = Math.max(b.max[i], q[i]); b.c[i] += q[i]; } b.n++; } }
+    for (const s in out) out[s].c = M.scl(out[s].c, 1 / out[s].n); return out; }
+  /* rò weight mức vùng con: vùng cha bị cấm (FORBID v6) → rò; cùng vùng cha khác vùng con
+     (tay ↔ cẳng tay) là pha trộn bình thường, không tính. Vẫn giữ ngoại lệ đường giữa. */
+  function leaksSub(sc, thr = 0.02) {
+    const part = partsOf(sc), sub = subPartsOf(sc); const out = []; let n = 0; const byPair = {}, byType = {};
+    sc.meshes.forEach((m, mi) => { const { sub: vs } = vertexSubs(sc, m); const nv = m.pos.length / 3; const mid = midOK(sc, m);
+      for (let v = 0; v < nv; v++) { const own = SUBLIST[vs[v]]; let bad = 0; const who = new Set();
+        for (let c = 0; c < 4; c++) { const w = m.wgt[v * 4 + c]; if (w <= thr) continue; const j = sc.joints[m.jnt[v * 4 + c]]; const fs = sub.get(j) || 'extra'; const fp = SUB_PARENT[fs] || 'extra';
+          if (FORBID(SUB_PARENT[own] || 'extra', fp) && !(mid[v] && sideOnly(SUB_PARENT[own] || 'extra', fp))) { bad += w; who.add(fs); } }
+        if (bad > 0) { n++; for (const wsub of who) { const k = own + ' ← ' + wsub; byPair[k] = (byPair[k] || 0) + 1; const tk = (SUB_TYPE[own] || own) + ' ← ' + (SUB_TYPE[wsub] || wsub); byType[tk] = (byType[tk] || 0) + 1; }
+          if (out.length < 2000) out.push({ mi, v, own, bad, who: [...who] }); } } });
+    return { count: n, byPair, byType, list: out }; }
+  /* gỡ rò weight chỉ trong 1 vùng con (cùng luật FORBID v6, không động đỉnh ngoài vùng) */
+  function fixLeaksSub(sc, s, thr = 0.0) {
+    const part = partsOf(sc); const si = SUB_IDX[s]; if (si == null) return 0; let n = 0;
+    for (const m of sc.meshes) { const { part: vp } = vertexParts(sc, m); const { sub: vs } = vertexSubs(sc, m); const nv = m.pos.length / 3; const mid = midOK(sc, m);
+      for (let v = 0; v < nv; v++) { if (vs[v] !== si) continue; const own = LIST[vp[v]]; let sm = 0, hit = false;
+        for (let c = 0; c < 4; c++) { const w = m.wgt[v * 4 + c]; const p = part.get(sc.joints[m.jnt[v * 4 + c]]); if (w > thr && FORBID(own, p) && !(mid[v] && sideOnly(own, p))) { m.wgt[v * 4 + c] = 0; hit = true; } sm += m.wgt[v * 4 + c]; }
+        if (hit) { n++; if (sm > 1e-9) for (let c = 0; c < 4; c++) m.wgt[v * 4 + c] /= sm; } } }
+    if (n) { sc.extra = Object.assign({}, sc.extra); delete sc.extra.gltf; } return n; }
+  /* bảng tổng hợp 5 loại: đỉnh / xương riêng / đỉnh rò / trạng thái */
+  function typeSummary(sc) {
+    const st = subStats(sc), lk = leaksSub(sc); const res = {};
+    for (const t of TYPES) res[t] = { verts: 0, bones: 0, leaks: 0, status: 'OK' };
+    const boneSet = {}; TYPES.forEach(t => boneSet[t] = new Set());
+    for (const j of sc.joints) { const s = subPartsOf(sc).get(j); if (s) boneSet[SUB_TYPE[s]].add(j); }
+    for (const s of SUB) { res[SUB_TYPE[s]].verts += st[s].verts; }
+    for (const t of TYPES) res[t].bones = boneSet[t].size;
+    for (const k of Object.keys(lk.byType)) { const t = k.split(' ← ')[0]; if (res[t]) res[t].leaks += lk.byType[k]; }
+    for (const t of TYPES) if (res[t].leaks > 0) res[t].status = 'WARN';
+    res.extra = { verts: st.extra.verts, bones: st.extra.bones, leaks: 0, status: st.extra.verts ? 'INFO' : 'OK' };
+    return res; }
+  /* độ hoạt động từng vùng con (xương tính cho vùng con chính của nó) */
+  function subActivity(sc, anim) {
+    const sub = subPartsOf(sc), fps = anim.fps || 30, res = {}; for (const s of SUB) res[s] = { speed: 0, jerk: 0, n: 0, peakJoint: null, peak: 0 };
+    const P = []; for (let k = 0; k < anim.n; k++) P.push(POSE.sample(sc, anim, k));
+    for (const j of sc.joints) { const s = sub.get(j); if (!s) continue; const r = res[s]; let sm = 0, a = 0;
+      for (let k = 1; k < P.length; k++) { sm += M.qangle(P[k - 1].r[j], P[k].r[j]); if (k > 1) { const w1 = M.qangle(P[k - 2].r[j], P[k - 1].r[j]), w2 = M.qangle(P[k - 1].r[j], P[k].r[j]); a += Math.abs(w2 - w1); } }
+      const sp = P.length > 1 ? sm / (P.length - 1) * fps * M.R2D : 0; r.speed += sp; r.jerk += P.length > 2 ? a / (P.length - 2) * fps * fps * M.R2D : 0; r.n++; if (sp > r.peak) { r.peak = sp; r.peakJoint = sc.nodes[j].name; } }
+    for (const s of SUB) if (res[s].n) { res[s].speed /= res[s].n; res[s].jerk /= res[s].n; } return res; }
+  /* weight trong 1 vùng con: xương nào ảnh hưởng bao nhiêu (để xem/sửa weight riêng) */
+  function subWeightStats(sc, s) {
+    const si = SUB_IDX[s]; if (si == null) return { verts: 0, bones: [] }; const set = subJointSet(sc, s); const acc = new Map(); let verts = 0;
+    for (const m of sc.meshes) { const { sub: vs } = vertexSubs(sc, m); const nv = m.pos.length / 3;
+      for (let v = 0; v < nv; v++) { if (vs[v] !== si) continue; verts++;
+        for (let c = 0; c < 4; c++) { const w = m.wgt[v * 4 + c]; if (w <= 0) continue; const j = sc.joints[m.jnt[v * 4 + c]]; const e = acc.get(j) || { joint: j, name: sc.nodes[j].name, sum: 0, n: 0, max: 0 }; e.sum += w; e.n++; e.max = Math.max(e.max, w); acc.set(j, e); } } }
+    const bones = [...acc.values()].sort((a, b) => b.sum - a.sum).map(e => ({ ...e, avg: verts ? e.sum / verts : 0, own: set.has(e.joint) }));
+    return { verts, bones }; }
+  /* lọc danh sách cọ vẽ [[mesh, đỉnh, falloff]] chỉ giữ đỉnh trong vùng con — cọ live
+     (13_ui_rig.js, TOOLS.paint) chạy trong IIFE khác nên chưa nối trực tiếp được: điều
+     phối viên cần 1 dòng hook ở đó gọi PARTS.filterPaintVerts; hàm này đã sẵn sàng. */
+  function filterPaintVerts(sc, s, verts) {
+    const si = SUB_IDX[s]; if (si == null) return verts; const cache = new Map();
+    return verts.filter(([mi, v]) => { if (!cache.has(mi)) cache.set(mi, vertexSubs(sc, sc.meshes[mi]).sub); return cache.get(mi)[v] === si; }); }
+  /* ---------- màu / ẩn / cô lập theo vùng con (mức khớp — renderer tô/ẩn theo khớp trội) ----------
+     Giới hạn trung thực: vùng dùng chung xương (gáy, lưng) không có khớp riêng nên ẩn/cô lập
+     chúng không ẩn được đỉnh (xem INTEGRATION-R.md); các vùng còn lại ẩn đúng theo khớp. */
+  function applySub(sc) { const sub = subPartsOf(sc), part = partsOf(sc); const hidden = sc._subHidden || new Set(); const pc = new Float32Array(sc.joints.length * 4);
+    sc.joints.forEach((j, k) => { const s = sub.get(j), c = (s && SUB_COL[s]) || COL[part.get(j)]; pc.set([c[0], c[1], c[2], s && hidden.has(s) ? 0 : 1], k * 4); });
+    sc._partCol = pc; sc._partHide = hidden.size > 0; sc._partVer = (sc._partVer || 0) + 1; sc._partMode = 'sub'; return sub; }
+  function setSubHidden(sc, set) { sc._subHidden = new Set(set); applySub(sc); }
+  function isolateSub(sc, s) { setSubHidden(sc, SUB.filter(x => x !== s)); }
+  /* gương animation 1 vùng: sel = vùng v6 ('arm'/'leg') | vùng con ('arm_hand_L') | loại ('arm') */
+  function mirrorPart(sc, anim, sel, from = 'L', o = {}) {
+    if (!anim) return 0; const to = from === 'L' ? 'R' : 'L'; let tgt;
+    if (sel === 'arm' || sel === 'leg') tgt = jointsIn(sc, [sel + '_' + to]);
+    else if (SUB.includes(sel)) { const ms = mirrorSubId(sel); if (ms === sel) return 0; tgt = [...subJointSet(sc, ms)]; }
+    else if (TYPES.includes(sel)) tgt = sc.joints.filter(j => { const s = subPartsOf(sc).get(j); return s && SUB_TYPE[s] === sel && s.endsWith('_' + to); });
+    else tgt = jointsIn(sc, [sel]);
+    if (!tgt.length) return 0;
+    const n = anim.n, sh = o.phase ? Math.round(o.phase * n) : 0; const P = []; for (let k = 0; k < n; k++) P.push(POSE.sample(sc, anim, k));
+    const out = P.map((p, k) => { const mm = POSE.mirrorPose(POSE.sample(sc, anim, ((k + sh) % n + n) % n)); for (const j of tgt) { p.r[j] = mm.r[j]; p.t[j] = mm.t[j]; } return p; });
+    out.forEach((p, k) => POSE.writeFrame(anim, k, p, tgt)); return tgt.length; }
+  /* gương weight 1 vùng con trái↔phải: chép weight đỉnh nguồn sang đỉnh đích soi gương
+     (lưới 0,02·H như RIG.mirrorWeights; chỉ đỉnh trong 2 vùng con; khớp đổi theo mirrorMap) */
+  function mirrorSubWeights(sc, s, dir = 'L2R') {
+    const srcSub = dir === 'L2R' ? s : mirrorSubId(s), dstSub = dir === 'L2R' ? mirrorSubId(s) : s;
+    if (srcSub === dstSub) return { error: 'Vùng con không có bên trái/phải: ' + s };
+    const si = SUB_IDX[srcSub], di = SUB_IDX[dstSub]; if (si == null || di == null) return { error: 'Vùng con lạ: ' + s };
+    const R = SK.roles(sc), W = SK.worldRest(sc), H = SK.height(sc).h || 1, mm = RIG.mirrorMap(sc);
+    const hp = R.hips != null ? M.m4pos(W[R.hips]) : [0, 0, 0];
+    let lat = R.upperleg_L != null && R.upperleg_R != null ? M.norm(M.sub(M.m4pos(W[R.upperleg_L]), M.m4pos(W[R.upperleg_R]))) : [1, 0, 0]; lat = M.norm([lat[0], 0, lat[2]]);
+    const refl = p => { const d = M.dot(M.sub(p, hp), lat); return M.sub(p, M.scl(lat, 2 * d)); };
+    let copied = 0, missed = 0, nSrc = 0, nDst = 0;
+    for (const m of sc.meshes) { const { sub: vs } = vertexSubs(sc, m); const nv = m.pos.length / 3, P = m.pos;
+      const cell = 0.02 * H, grid = new Map(); const key = (x, y, z) => x + ',' + y + ',' + z;
+      for (let v = 0; v < nv; v++) if (vs[v] === di) { nDst++; const g = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]].map(x => Math.floor(x / cell)); const kk = key(...g); if (!grid.has(kk)) grid.set(kk, []); grid.get(kk).push(v); }
+      const nearest = p => { const g = p.map(x => Math.floor(x / cell)); let best = -1, bd = 1e9;
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) { const L = grid.get(key(g[0] + dx, g[1] + dy, g[2] + dz)); if (!L) continue;
+          for (const v of L) { const d = (P[v * 3] - p[0]) ** 2 + (P[v * 3 + 1] - p[1]) ** 2 + (P[v * 3 + 2] - p[2]) ** 2; if (d < bd) { bd = d; best = v; } } } return bd < (0.02 * H) ** 2 ? best : -1; };
+      const J = Uint16Array.from(m.jnt), Wt = Float32Array.from(m.wgt);
+      for (let v = 0; v < nv; v++) { if (vs[v] !== si) continue; nSrc++;
+        const src = nearest(refl([P[v * 3], P[v * 3 + 1], P[v * 3 + 2]])); if (src < 0) { missed++; continue; }
+        for (let c = 0; c < 4; c++) { J[v * 4 + c] = mm[m.jnt[src * 4 + c]]; Wt[v * 4 + c] = m.wgt[src * 4 + c]; } copied++; }
+      m.jnt = J; m.wgt = Wt; }
+    if (copied || missed) { sc.extra = Object.assign({}, sc.extra); delete sc.extra.gltf; }
+    return { copied, missed, src: nSrc, dst: nDst }; }
+  /* gương vị trí nghỉ 1 vùng con trái↔phải: chỉ tịnh tiến khớp (giữ xoay cục bộ — vị trí
+     đích khớp đúng điểm soi gương tới sai số số học; xoay thế giới giữ nguyên như cũ). */
+  function mirrorSubRest(sc, s, dir = 'L2R') {
+    const srcSub = dir === 'L2R' ? s : mirrorSubId(s), dstSub = dir === 'L2R' ? mirrorSubId(s) : s;
+    if (srcSub === dstSub) return { error: 'Vùng con không có bên trái/phải: ' + s };
+    const mm = RIG.mirrorMap(sc), W0 = SK.worldRest(sc), R = SK.roles(sc);
+    const hp = R.hips != null ? M.m4pos(W0[R.hips]) : [0, 0, 0];
+    let lat = R.upperleg_L != null && R.upperleg_R != null ? M.norm(M.sub(M.m4pos(W0[R.upperleg_L]), M.m4pos(W0[R.upperleg_R]))) : [1, 0, 0]; lat = M.norm([lat[0], 0, lat[2]]);
+    const refl = p => { const d = M.dot(M.sub(p, hp), lat); return M.sub(p, M.scl(lat, 2 * d)); };
+    const targets = new Map();
+    for (const j of subJointSet(sc, srcSub)) { const k = sc.joints.indexOf(j); const mj = sc.joints[mm[k]]; if (mj === j) continue; targets.set(mj, refl(M.m4pos(W0[j]))); }
+    if (!targets.size) return { moved: 0 };
+    const Wnew = new Map(); let moved = 0; const js = new Set(sc.joints);
+    const order = []; const roots = sc.joints.filter(j => !js.has(sc.nodes[j].parent)); const st = [...roots];
+    while (st.length) { const j = st.shift(); order.push(j); st.push(...sc.nodes[j].children.filter(c => js.has(c))); }
+    for (const j of order) { if (!targets.has(j)) continue; const Wt = M.m4trs(targets.get(j), M.m32q(M.m4rot3(W0[j])), sc.nodes[j].s || [1, 1, 1]);
+      const p = sc.nodes[j].parent; const Wp = (p != null && Wnew.has(p)) ? Wnew.get(p) : (p != null ? W0[p] : null);
+      const L = Wp ? M.m4mul(M.m4inv(Wp), Wt) : Wt; sc.nodes[j].t = M.m4pos(L); Wnew.set(j, Wt); moved++; }
+    if (moved) { sc.extra = Object.assign({}, sc.extra); delete sc.extra.gltf; }
+    return { moved }; }
+  /* xuất riêng 1 vùng con: BVH chỉ khớp của vùng (gốc = khớp cao nhất của vùng) */
+  function exportBVHSub(sc, anim, s, opts = {}) {
+    const js = [...subJointSet(sc, s)];
+    if (!js.length) return { error: 'Vùng con không có xương: ' + SUB_NAME[s] || s };
+    const subSc = { nodes: sc.nodes, joints: js, ibm: sc.ibm, name: sc.name };
+    return { text: BVH.write(subSc, anim, opts), joints: js.length, bones: js.map(j => sc.nodes[j].name), name: (sc.name || 'rig') + '_' + s }; }
+  /* xuất riêng 1 vùng con: GLB mới chỉ khớp + đỉnh + tam giác của vùng (khớp cha gần nhất
+     còn lại làm gốc, tư thế nghỉ giữ nguyên theo world; animation chỉ track của vùng) */
+  function exportGLBSub(sc, s, opts = {}) {
+    const kept = [...subJointSet(sc, s)];
+    if (!kept.length) return { error: 'Vùng con không có xương: ' + (SUB_NAME[s] || s) };
+    const si = SUB_IDX[s]; const W0 = SK.worldRest(sc);
+    const newIdx = new Map(kept.map((j, k) => [j, k]));
+    const decomp = L => { const c0 = [L[0], L[1], L[2]], c1 = [L[4], L[5], L[6]], c2 = [L[8], L[9], L[10]];
+      const ss = [Math.max(M.len(c0), 1e-9), Math.max(M.len(c1), 1e-9), Math.max(M.len(c2), 1e-9)];
+      const Rm = [c0[0] / ss[0], c1[0] / ss[1], c2[0] / ss[2], c0[1] / ss[0], c1[1] / ss[1], c2[1] / ss[2], c0[2] / ss[0], c1[2] / ss[1], c2[2] / ss[2]];
+      return { t: M.m4pos(L), r: M.m32q(Rm), s: ss }; };
+    const nodes = kept.map(j => {
+      let p = sc.nodes[j].parent; while (p != null && !newIdx.has(p)) p = sc.nodes[p].parent;
+      const d = p == null ? { t: M.m4pos(W0[j]), r: M.m32q(M.m4rot3(W0[j])), s: [1, 1, 1] } : decomp(M.m4mul(M.m4inv(W0[p]), W0[j]));
+      return { name: sc.nodes[j].name, parent: p == null ? null : newIdx.get(p), children: [], t: [...d.t], r: [...d.r], s: [...d.s] }; });
+    nodes.forEach((n, k) => { if (n.parent != null) nodes[n.parent].children.push(k); });
+    const joints = nodes.map((_, k) => k);
+    const ibm = kept.map(j => sc.ibm[sc.joints.indexOf(j)]);
+    const meshes = []; let totV = 0, totT = 0, totDrop = 0;
+    for (const m of sc.meshes) {
+      const { sub: vs } = vertexSubs(sc, m); const nv0 = m.pos.length / 3;
+      const keep = new Map(); const pos = [], nrm = [], uv = [], jnt = [], wgt = []; let nv = 0;
+      for (let v = 0; v < nv0; v++) { if (vs[v] !== si) continue; keep.set(v, nv++);
+        pos.push(m.pos[v * 3], m.pos[v * 3 + 1], m.pos[v * 3 + 2]);
+        if (m.nrm) nrm.push(m.nrm[v * 3], m.nrm[v * 3 + 1], m.nrm[v * 3 + 2]);
+        if (m.uv) uv.push(m.uv[v * 2], m.uv[v * 2 + 1]);
+        let wsum = 0; const w4 = [];
+        for (let c = 0; c < 4; c++) { const ok = sc.joints[m.jnt[v * 4 + c]]; if (newIdx.has(ok)) { w4.push([newIdx.get(ok), m.wgt[v * 4 + c]]); wsum += m.wgt[v * 4 + c]; } }
+        if (!w4.length) w4.push([0, 1]), wsum = 1; // đỉnh biên chỉ ăn khớp ngoài vùng → dồn cho khớp 0 của vùng
+        for (let c = 0; c < 4; c++) { jnt.push(c < w4.length ? w4[c][0] : 0); wgt.push(c < w4.length ? w4[c][1] / wsum : 0); } }
+      if (!nv) continue;
+      const idx = []; let dropped = 0;
+      for (let t = 0; t < m.idx.length; t += 3) { const a = m.idx[t], b = m.idx[t + 1], c = m.idx[t + 2];
+        if (keep.has(a) && keep.has(b) && keep.has(c)) idx.push(keep.get(a), keep.get(b), keep.get(c)); else dropped++; }
+      const nm = nrm.length === nv * 3 ? Float32Array.from(nrm) : GLTF.computeNormals(Float32Array.from(pos), Uint32Array.from(idx));
+      meshes.push({ name: (m.name || 'mesh') + '_' + s, pos: Float32Array.from(pos), nrm: nm, uv: uv.length ? Float32Array.from(uv) : null, jnt: Uint16Array.from(jnt), wgt: Float32Array.from(wgt), idx: nv < 65535 ? Uint16Array.from(idx) : Uint32Array.from(idx), color: m.color, image: m.image });
+      totV += nv; totT += idx.length / 3; totDrop += dropped; }
+    if (!meshes.length) return { error: 'Vùng con không có đỉnh mesh: ' + (SUB_NAME[s] || s), joints: kept.length };
+    const anims = (opts.anims || sc.anims || []).map(an => { const tracks = new Map();
+      for (const [node, tr] of an.tracks) if (newIdx.has(node)) tracks.set(newIdx.get(node), tr);
+      return { ...an, tracks }; });
+    const subSc = { name: (sc.name || 'rig') + '_' + s, nodes, joints, ibm, meshes, anims, extra: {} };
+    return { bytes: GLTF.write(subSc, { anims, keepOriginal: false }), joints: kept.length, verts: totV, tris: totT, trisDropped: totDrop, name: subSc.name }; }
   /* animation theo bộ phận */
-  const jointsIn = (sc, parts) => { const set = new Set(parts); return sc.joints.filter(j => set.has(partsOf(sc).get(j)) || set.has(REGION[partsOf(sc).get(j)])); };
+  /* khớp thuộc các vùng đã chọn: vùng v6 ('arm', 'arm_L') | vùng con ('arm_hand_L') | loại ('neck').
+     'head'/'torso' giữ nguyên nghĩa v6 (gồm cả cổ) để test cũ không đổi. */
+  const jointsIn = (sc, parts) => { const set = new Set(parts); const sub = subPartsOf(sc), part = partsOf(sc);
+    return sc.joints.filter(j => { const p = part.get(j), s = sub.get(j);
+      if (set.has(p) || set.has(REGION[p])) return true;
+      if (s && (set.has(s) || set.has(SUB_TYPE[s]))) return true;
+      if (set.has('neck_back') && s === 'neck_front') return true;
+      if (set.has('torso_back') && (s === 'torso_chest' || s === 'torso_belly')) return true;
+      return false; }); };
   function cloneAnim(a, name) { const tracks = new Map(); for (const [j, t] of a.tracks) tracks.set(j, { r: t.r ? Float32Array.from(t.r) : null, t: t.t ? Float32Array.from(t.t) : null, s: t.s ? Float32Array.from(t.s) : null }); return { ...a, name: name || a.name, tracks }; }
   /* ghép: lấy bộ phận `parts` từ clip B, còn lại từ A (độ dài = A; B lặp nếu ngắn hơn). Hông: chỉ xoay nếu lấy “thân”. */
   function mix(sc, A, B, parts, o = {}) { const out = cloneAnim(A, o.name || `${A.name}+${B.name}[${parts.map(p => NAME[p]).join(',')}]`); const js = jointsIn(sc, parts); const R = SK.roles(sc);
@@ -99,10 +443,9 @@ const PARTS = (() => {
     for (const j of js) { const Q = P.map(p => p.r[j].slice()); for (let k = 1; k < n; k++) if (M.qdot(Q[k], Q[k - 1]) < 0) Q[k] = Q[k].map(v => -v);
       for (let k = 0; k < n; k++) { const a = [0, 0, 0, 0]; for (let i = -r; i <= r; i++) { const w = Math.exp(-0.5 * (i / sg) ** 2), q = Q[M.clamp(k + i, 0, n - 1)]; for (let c = 0; c < 4; c++) a[c] += q[c] * w; } P[k].r[j] = M.qnorm(a); } }
     P.forEach((p, k) => POSE.writeFrame(anim, k, p, js)); return js.length; }
-  /* soi gương: bộ phận bên `from` (L/R) chép sang bên kia (đối xứng, lệch pha tuỳ chọn) */
-  function mirrorSide(sc, anim, region, from = 'L', o = {}) { const n = anim.n, sh = o.phase ? Math.round(o.phase * n) : 0; const P = []; for (let k = 0; k < n; k++) P.push(POSE.sample(sc, anim, k)); const to = from === 'L' ? 'R' : 'L';
-    const tgt = jointsIn(sc, [region + '_' + to]); const out = P.map((p, k) => { const m = POSE.mirrorPose(POSE.sample(sc, anim, ((k + sh) % n + n) % n)); for (const j of tgt) { p.r[j] = m.r[j]; p.t[j] = m.t[j]; } return p; });
-    out.forEach((p, k) => POSE.writeFrame(anim, k, p, tgt)); return tgt.length; }
+  /* soi gương: bộ phận bên `from` (L/R) chép sang bên kia (đối xứng, lệch pha tuỳ chọn) —
+     giữ tên cũ cho code v6; vùng con/loại mới đi qua mirrorPart. */
+  function mirrorSide(sc, anim, region, from = 'L', o = {}) { return mirrorPart(sc, anim, region, from, o); }
   /* độ hoạt động (°/s trung bình) + rung (gia tốc góc) từng bộ phận */
   function activity(sc, anim) { const part = partsOf(sc), fps = anim.fps || 30, res = {}; for (const p of LIST) res[p] = { speed: 0, jerk: 0, n: 0, peakJoint: null, peak: 0 };
     const P = []; for (let k = 0; k < anim.n; k++) P.push(POSE.sample(sc, anim, k));
@@ -164,6 +507,7 @@ const PARTS = (() => {
       rows.push(row('P', 'Rò weight chân trái ← tay phải: tiêm 20 đỉnh → bắt được → sửa sạch, weight đủ 1', n1 - n0 >= 20 && n2 === 0 && ws < 1e-5 ? 'PASS' : 'FAIL', `${n0} → ${n1} → ${n2}`, `sửa ${fx} đỉnh`)); }
     if (monk) { const n = leaks(monk).count; rows.push(row('P', 'Hòa thượng: rò weight giữa bộ phận cấm (tay↔chân, trái↔phải, đầu↔chân)', n === 0 ? 'PASS' : 'WARN', n + ' đỉnh', 'nút “Sửa rò weight” gỡ được')); }
   }
-  return { runTests, LIST, REGION, REGIONS, NAME, COL, classify, apply, partsOf, bonesOf, setHidden, isolate, vertexParts, stats, leaks, fixLeaks, FORBID, jointsIn, cloneAnim, mix, freeze, amplify, smooth, mirrorSide, activity, boxes, boxLines, exportDef, importDef, assign };
+  return { runTests, LIST, REGION, REGIONS, NAME, COL, classify, apply, partsOf, bonesOf, setHidden, isolate, vertexParts, stats, leaks, fixLeaks, FORBID, jointsIn, cloneAnim, mix, freeze, amplify, smooth, mirrorSide, activity, boxes, boxLines, exportDef, importDef, assign,
+    TYPES, TYPE_NAME, SUB, SUBLIST, SUB_PARENT, SUB_TYPE, SUB_NAME, SUB_COL, mirrorSubId, subClassify, subPartsOf, subJointSet, vertexSubs, subStats, subBoxes, leaksSub, fixLeaksSub, typeSummary, subActivity, subWeightStats, filterPaintVerts, applySub, setSubHidden, isolateSub, mirrorPart, mirrorSubWeights, mirrorSubRest, exportBVHSub, exportGLBSub };
 })();
 if (window.BVHAPP) window.BVHAPP.PARTS = PARTS;

@@ -57,6 +57,8 @@
   <div class="note">Giải theo trạng thái: Run giữ pha bay (khoá chân chỉ khi chạm đất), Idle giữ nhịp thở (tắt khoá chân, làm mượt nhẹ), Attack giữ cú đòn sắc. Chi tiết trong báo cáo Đội C.</div>
   <div class="row"><button class="btn" id="m2ToBVH">Mocap → BVH (tải .bvh)</button><label><input type="checkbox" id="m2Overlay" checked> Khung xương tay đè lên video + viewport</label></div>
   <div class="row"><button class="btn sec" id="m2SelfCheck">Tự kiểm MOCAP2</button></div>
+  <h3>Mô phỏng mocap từ FBX nguồn</h3>
+  <div class="row"><button class="btn sec" id="m2MocapSim">🎭 Mở panel mô phỏng mocap (retarget FBX nguồn → rig đích)</button></div>
   <div class="note" id="m2Out2">Chưa chạy lọc/hiệu chuẩn.</div>`;
   $('p-solve').appendChild(box2);
 
@@ -327,6 +329,9 @@
       r.checks.map(c => `<tr><td><span class="st ${c.status}">${c.status}</span></td><td>${esc2(c.name)}<br><span class="mono">${esc2(c.detail)}</span></td><td class="mono">${esc2(String(c.value))}</td></tr>`).join('') + '</table>');
     A.log(`MOCAP2 tự kiểm: ${r.pass}/${r.total} PASS, ${r.fail} FAIL`);
   };
+
+  /* Đội MÔ PHỎNG MOCAP (v8): mở panel mô phỏng mocap từ FBX nguồn */
+  $('m2MocapSim').onclick = () => { if (A.MOCAPSIMUI) A.MOCAPSIMUI.openPanel(); };
 
   /* ---------- overlay: tay đè lên video (2D) + viewport (3D) ---------- */
   S.hooks.push(f => {

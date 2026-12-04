@@ -618,24 +618,34 @@ const RIGCHECK = (() => {
     return { clips: sc.anims.length, maxM, detail: maxM > 0.005 ? `clip "${best}" dịch chuyển ${maxM.toFixed(2)} m` : 'các clip gần như đứng yên tại chỗ' };
   }
   const tRes = (status, value, detail, fix, joint = null) => ({ status, value: String(value), detail, fix, joint });
+  /* Đội J (v8): map vai trò SK (khóa roles) → tên khớp canon (vd "LeftArm") để
+     giao diện biết hàng test lỗi gắn với khớp nào mà xoay camera tới + tô sáng.
+     CHỈ thêm trường joint vào kết quả — không đổi điểm số, ngưỡng hay logic kiểm. */
+  const ROLE_TO_CANON = { root: 'Hips', head: 'Head', hips: 'Hips', spine: 'Spine', chest: 'Spine1', neck: 'Neck',
+    shoulder_L: 'LeftShoulder', upperarm_L: 'LeftArm', lowerarm_L: 'LeftForeArm', hand_L: 'LeftHand',
+    shoulder_R: 'RightShoulder', upperarm_R: 'RightArm', lowerarm_R: 'RightForeArm', hand_R: 'RightHand',
+    upperleg_L: 'LeftUpLeg', lowerleg_L: 'LeftLeg', foot_L: 'LeftFoot', toe_L: 'LeftToeBase',
+    upperleg_R: 'RightUpLeg', lowerleg_R: 'RightLeg', foot_R: 'RightFoot', toe_R: 'RightToeBase' };
+  const roleCanon = sk => ROLE_TO_CANON[sk] || null;
   const RIGTESTS = [
     /* ---- chung cho cả 2 loại ---- */
     { id: 't_hierarchy', label: 'Cây xương liền mạch', kinds: ['both'],
       run(sc) { const r = report(sc);
-        if (r.cycles.length) return tRes('FAIL', r.cycles.length + ' vòng lặp', 'vòng lặp cha-con ở: ' + r.cycles.slice(0, 5).join(', '), 'Mở file gốc trong phần mềm 3D, gỡ vòng lặp cha-con rồi nhập lại.');
-        if (r.orphans.length) return tRes('FAIL', r.orphans.length + ' xương mồ côi', 'xương cha trỏ sai: ' + r.orphans.slice(0, 5).join(', '), 'Nhập lại file gốc; nếu tự dựng, vào tab 6 kiểm tra cha của từng xương.');
+        if (r.cycles.length) return tRes('FAIL', r.cycles.length + ' vòng lặp', 'vòng lặp cha-con ở: ' + r.cycles.slice(0, 5).join(', '), 'Mở file gốc trong phần mềm 3D, gỡ vòng lặp cha-con rồi nhập lại.', r.cycles[0]);
+        if (r.orphans.length) return tRes('FAIL', r.orphans.length + ' xương mồ côi', 'xương cha trỏ sai: ' + r.orphans.slice(0, 5).join(', '), 'Nhập lại file gốc; nếu tự dựng, vào tab 6 kiểm tra cha của từng xương.', r.orphans[0]);
         return tRes('PASS', `${r.joints} xương, sâu ${r.depth} tầng`, 'cây xương liền mạch, không mồ côi, không vòng lặp', ''); } },
     { id: 't_root', label: 'Xương gốc root', kinds: ['both'],
       run(sc) { const roles = hasSK ? SK.roles(sc) : {};
         const ok = roles.hips != null && (sc.nodes[roles.hips].parent == null || !jointSet(sc).has(sc.nodes[roles.hips].parent));
         return ok ? tRes('PASS', 'hông ở gốc cây', 'hông nằm ở gốc cây xương', '')
-          : tRes('FAIL', 'hông không ở gốc', 'cha của hông là xương khác', 'Vào tab 6, đặt lại cha của hông về gốc (hoặc về nút Armature/root).'); } },
+          : tRes('FAIL', 'hông không ở gốc', 'cha của hông là xương khác', 'Vào tab 6, đặt lại cha của hông về gốc (hoặc về nút Armature/root).', 'Hips'); } },
     { id: 't_roles23', label: 'Đủ 23 vai trò người', kinds: ['both'],
       run(sc) { const m = semanticMapping(sc);
         if (!m.missing.length) return tRes('PASS', '20/23 vai trò đã khớp', m.summary, '');
         const coreMiss = m.missing.filter(x => x.sk === 'root' || CORE_SK.includes(x.sk));
         return tRes(coreMiss.length ? 'FAIL' : 'WARN', `${m.matchedCount}/23 vai trò`, m.summary,
-          'Vào tab 9 sửa định nghĩa vai trò, hoặc vào tab 6 thêm xương còn thiếu.'); } },
+          'Vào tab 9 sửa định nghĩa vai trò, hoặc vào tab 6 thêm xương còn thiếu.',
+          coreMiss.length ? roleCanon(coreMiss[0].sk) : (m.missing.length ? roleCanon(m.missing[0].sk) : null)); } },
     { id: 't_chains', label: 'Chuỗi cột sống + tay/chân liền nhau', kinds: ['both'],
       run(sc) { const roles = hasSK ? SK.roles(sc) : {};
         const links = [['spine', 'hips'], ['chest', 'spine'], ['neck', 'chest'], ['head', 'neck'],
@@ -643,17 +653,17 @@ const RIGCHECK = (() => {
           ['lowerleg_L', 'upperleg_L'], ['foot_L', 'lowerleg_L'], ['lowerleg_R', 'upperleg_R'], ['foot_R', 'lowerleg_R']];
         const bad = links.filter(([c, a]) => chainHasRole(sc, roles, c, a) === false);
         const miss = links.filter(([c, a]) => chainHasRole(sc, roles, c, a) == null);
-        if (bad.length) return tRes('FAIL', bad.length + ' chuỗi đứt', 'chuỗi đứt ở: ' + bad.map(([c]) => c).join(', '), 'Vào tab 6 kiểm tra cha của từng xương trong chuỗi.');
-        if (miss.length) return tRes('WARN', 'thiếu vai trò nên chưa đo hết chuỗi', 'chưa đo được: ' + miss.map(([c]) => c).join(', '), 'Sửa xong mục vai trò rồi chạy lại bộ test.');
+        if (bad.length) return tRes('FAIL', bad.length + ' chuỗi đứt', 'chuỗi đứt ở: ' + bad.map(([c]) => c).join(', '), 'Vào tab 6 kiểm tra cha của từng xương trong chuỗi.', roleCanon(bad[0][0]));
+        if (miss.length) return tRes('WARN', 'thiếu vai trò nên chưa đo hết chuỗi', 'chưa đo được: ' + miss.map(([c]) => c).join(', '), 'Sửa xong mục vai trò rồi chạy lại bộ test.', roleCanon(miss[0][0]));
         return tRes('PASS', '12 chuỗi liền nhau', 'cột sống + 8 chuỗi tay/chân đều liền nhau', ''); } },
     { id: 't_names_dup', label: 'Tên xương không trùng nhau', kinds: ['both'],
       run(sc) { const r = report(sc);
-        return r.names.dup.length ? tRes('FAIL', r.names.dup.length + ' tên trùng', 'trùng tên: ' + r.names.dup.slice(0, 5).join(', '), 'Đổi tên các xương trùng trong phần mềm 3D rồi nhập lại.')
+        return r.names.dup.length ? tRes('FAIL', r.names.dup.length + ' tên trùng', 'trùng tên: ' + r.names.dup.slice(0, 5).join(', '), 'Đổi tên các xương trùng trong phần mềm 3D rồi nhập lại.', r.names.dup[0])
           : tRes('PASS', 'không trùng tên', r.nodes + ' nút, không trùng tên', ''); } },
     { id: 't_names_weird', label: 'Tên xương sạch', kinds: ['both'],
       run(sc) { const r = report(sc);
         if (sc.nodes.some(n => !n.name)) return tRes('FAIL', 'có xương không tên', 'xương không có tên', 'Đặt tên cho mọi xương trong phần mềm 3D rồi nhập lại.');
-        return r.names.weird.length ? tRes('WARN', r.names.weird.length + ' tên lạ/dài', 'tên lạ/dài: ' + r.names.weird.slice(0, 5).join(', '), 'Đổi tên xương chỉ dùng chữ/số/_/- trong phần mềm 3D rồi nhập lại.')
+        return r.names.weird.length ? tRes('WARN', r.names.weird.length + ' tên lạ/dài', 'tên lạ/dài: ' + r.names.weird.slice(0, 5).join(', '), 'Đổi tên xương chỉ dùng chữ/số/_/- trong phần mềm 3D rồi nhập lại.', r.names.weird[0])
           : tRes('PASS', 'tên sạch', 'tên xương sạch', ''); } },
     { id: 't_bone_length', label: 'Xương không dài bằng 0', kinds: ['both'],
       run(sc) { if (!hasSK) return tRes('WARN', 'không đo được', 'thiếu module SK', '');
@@ -661,8 +671,8 @@ const RIGCHECK = (() => {
         for (const j of sc.joints) { const p = sc.nodes[j].parent; if (p == null || p < 0 || p >= sc.nodes.length) continue;
           const d = V3.len(V3.sub(P[j], P[p]));
           if (d < 0.0005) zero.push(sc.nodes[j].name); else if (d < 0.002) tiny.push(sc.nodes[j].name); }
-        if (zero.length) return tRes('FAIL', zero.length + ' xương dài 0', 'xương dài ~0: ' + zero.slice(0, 5).join(', '), 'Xoá hoặc dời các xương dài 0 trong phần mềm 3D rồi nhập lại.');
-        if (tiny.length) return tRes('WARN', tiny.length + ' xương rất ngắn', 'xương <2 mm: ' + tiny.slice(0, 5).join(', '), 'Kiểm tra lại các xương này.');
+        if (zero.length) return tRes('FAIL', zero.length + ' xương dài 0', 'xương dài ~0: ' + zero.slice(0, 5).join(', '), 'Xoá hoặc dời các xương dài 0 trong phần mềm 3D rồi nhập lại.', zero[0]);
+        if (tiny.length) return tRes('WARN', tiny.length + ' xương rất ngắn', 'xương <2 mm: ' + tiny.slice(0, 5).join(', '), 'Kiểm tra lại các xương này.', tiny[0]);
         return tRes('PASS', 'mọi xương dài > 2 mm', 'mọi xương đều có độ dài > 2 mm', ''); } },
     { id: 't_symmetry', label: 'Đối xứng trái/phải', kinds: ['both'],
       run(sc) { const r = report(sc); const H = r.height;
@@ -700,7 +710,7 @@ const RIGCHECK = (() => {
       run(sc) { if (!sc.joints.length) return tRes('FAIL', 'không có xương', 'rig không có xương', 'Vào tab 6 dựng xương.');
         if (!sc.ibm || sc.ibm.length !== sc.joints.length) return tRes(sc.meshes.length ? 'FAIL' : 'WARN', 'thiếu IBM', sc.ibm ? `chỉ ${sc.ibm.length}/${sc.joints.length} ma trận bind` : 'thiếu ma trận bind', 'Nhập lại file gốc.');
         for (let k = 0; k < sc.ibm.length; k++) { const m = sc.ibm[k];
-          if (!m || m.length !== 16 || !Array.from(m).every(Number.isFinite)) return tRes('FAIL', 'IBM hỏng', 'ma trận bind của xương ' + sc.nodes[sc.joints[k]].name + ' hỏng', 'Nhập lại file gốc.'); }
+          if (!m || m.length !== 16 || !Array.from(m).every(Number.isFinite)) return tRes('FAIL', 'IBM hỏng', 'ma trận bind của xương ' + sc.nodes[sc.joints[k]].name + ' hỏng', 'Nhập lại file gốc.', sc.nodes[sc.joints[k]].name); }
         return tRes('PASS', `${sc.ibm.length}/${sc.joints.length} IBM`, 'ma trận bind hợp lệ', ''); } },
     /* ---- riêng Mixamo ---- */
     { id: 'm_names', label: 'Tên xương Mixamo (mixamorig:*)', kinds: ['mixamo'],
@@ -719,24 +729,24 @@ const RIGCHECK = (() => {
       run(sc) { const roles = hasSK ? SK.roles(sc) : {};
         const links = [['spine', 'hips'], ['chest', 'spine'], ['neck', 'chest'], ['head', 'neck']];
         const bad = links.filter(([c, a]) => chainHasRole(sc, roles, c, a) === false);
-        if (bad.length) return tRes('FAIL', 'chuỗi đứt', 'chuỗi cột sống đứt ở: ' + bad.map(([c]) => c).join(', '), 'Vào tab 6 kiểm tra cha của từng xương cột sống.');
-        if (links.some(([c, a]) => chainHasRole(sc, roles, c, a) == null)) return tRes('WARN', 'thiếu vai trò', 'thiếu vai trò nên chưa đo hết chuỗi', 'Sửa xong mục vai trò rồi chạy lại bộ test.');
+        if (bad.length) return tRes('FAIL', 'chuỗi đứt', 'chuỗi cột sống đứt ở: ' + bad.map(([c]) => c).join(', '), 'Vào tab 6 kiểm tra cha của từng xương cột sống.', roleCanon(bad[0][0]));
+        if (links.some(([c, a]) => chainHasRole(sc, roles, c, a) == null)) return tRes('WARN', 'thiếu vai trò', 'thiếu vai trò nên chưa đo hết chuỗi', 'Sửa xong mục vai trò rồi chạy lại bộ test.', roleCanon(links.find(([c, a]) => chainHasRole(sc, roles, c, a) == null)[0]));
         return tRes('PASS', 'chuỗi liền nhau', 'Hips → Spine → Chest → Neck → Head liền nhau', ''); } },
     { id: 'm_arms', label: 'Chuỗi tay Mixamo (vai – cánh tay – cẳng tay – bàn tay)', kinds: ['mixamo'],
       run(sc) { const roles = hasSK ? SK.roles(sc) : {};
         const links = [['shoulder_L', 'spine'], ['upperarm_L', 'shoulder_L'], ['lowerarm_L', 'upperarm_L'], ['hand_L', 'lowerarm_L'],
           ['shoulder_R', 'spine'], ['upperarm_R', 'shoulder_R'], ['lowerarm_R', 'upperarm_R'], ['hand_R', 'lowerarm_R']];
         const bad = links.filter(([c, a]) => chainHasRole(sc, roles, c, a) === false);
-        if (bad.length) return tRes('FAIL', 'chuỗi tay đứt', 'chuỗi tay đứt ở: ' + bad.map(([c]) => c).join(', '), 'Vào tab 6 kiểm tra cha của xương tay.');
-        if (links.some(([c, a]) => chainHasRole(sc, roles, c, a) == null)) return tRes('WARN', 'thiếu vai trò tay', 'thiếu vai trò nên chưa đo hết chuỗi tay', 'Sửa xong mục vai trò rồi chạy lại bộ test.');
+        if (bad.length) return tRes('FAIL', 'chuỗi tay đứt', 'chuỗi tay đứt ở: ' + bad.map(([c]) => c).join(', '), 'Vào tab 6 kiểm tra cha của xương tay.', roleCanon(bad[0][0]));
+        if (links.some(([c, a]) => chainHasRole(sc, roles, c, a) == null)) return tRes('WARN', 'thiếu vai trò tay', 'thiếu vai trò nên chưa đo hết chuỗi tay', 'Sửa xong mục vai trò rồi chạy lại bộ test.', roleCanon(links.find(([c, a]) => chainHasRole(sc, roles, c, a) == null)[0]));
         return tRes('PASS', '2 chuỗi tay liền nhau', 'vai – cánh tay – cẳng tay – bàn tay đủ 2 bên', ''); } },
     { id: 'm_legs', label: 'Chuỗi chân Mixamo (hông – đùi – cẳng chân – bàn chân – ngón chân)', kinds: ['mixamo'],
       run(sc) { const roles = hasSK ? SK.roles(sc) : {};
         const links = [['upperleg_L', 'hips'], ['lowerleg_L', 'upperleg_L'], ['foot_L', 'lowerleg_L'], ['toe_L', 'foot_L'],
           ['upperleg_R', 'hips'], ['lowerleg_R', 'upperleg_R'], ['foot_R', 'lowerleg_R'], ['toe_R', 'foot_R']];
         const bad = links.filter(([c, a]) => chainHasRole(sc, roles, c, a) === false);
-        if (bad.length) return tRes('FAIL', 'chuỗi chân đứt', 'chuỗi chân đứt ở: ' + bad.map(([c]) => c).join(', '), 'Vào tab 6 kiểm tra cha của xương chân.');
-        if (links.some(([c, a]) => chainHasRole(sc, roles, c, a) == null)) return tRes('WARN', 'thiếu vai trò chân', 'thiếu vai trò nên chưa đo hết chuỗi chân (ngón chân có thể không có)', 'Sửa xong mục vai trò rồi chạy lại bộ test.');
+        if (bad.length) return tRes('FAIL', 'chuỗi chân đứt', 'chuỗi chân đứt ở: ' + bad.map(([c]) => c).join(', '), 'Vào tab 6 kiểm tra cha của xương chân.', roleCanon(bad[0][0]));
+        if (links.some(([c, a]) => chainHasRole(sc, roles, c, a) == null)) return tRes('WARN', 'thiếu vai trò chân', 'thiếu vai trò nên chưa đo hết chuỗi chân (ngón chân có thể không có)', 'Sửa xong mục vai trò rồi chạy lại bộ test.', roleCanon(links.find(([c, a]) => chainHasRole(sc, roles, c, a) == null)[0]));
         return tRes('PASS', '2 chuỗi chân liền nhau', 'hông – đùi – cẳng chân – bàn chân – ngón chân đủ 2 bên', ''); } },
     { id: 'm_fingers', label: 'Ngón tay Mixamo (có / không có)', kinds: ['mixamo'],
       run(sc) { const f = fingerJoints(sc);
@@ -746,9 +756,9 @@ const RIGCHECK = (() => {
         return tRes('WARN', 'không có ngón tay', 'rig Mixamo không có xương ngón tay — bàn tay sẽ cứng', 'Muốn có ngón tay: rig lại với ngón tay trong phần mềm 3D, hoặc chấp nhận tay cứng.'); } },
     { id: 'm_rootmotion', label: 'Root motion (Hips dịch chuyển theo clip)', kinds: ['mixamo'],
       run(sc) { const rm = rootMotion(sc);
-        if (!rm.clips) return tRes('WARN', 'chưa có clip', rm.detail, 'Giải video ở tab 3 hoặc mở clip mẫu để kiểm root motion.');
+        if (!rm.clips) return tRes('WARN', 'chưa có clip', rm.detail, 'Giải video ở tab 3 hoặc mở clip mẫu để kiểm root motion.', 'Hips');
         if (rm.maxM > 0.005) return tRes('PASS', rm.detail, 'clip có root motion', '');
-        return tRes('WARN', 'không có root motion', rm.detail + ' — nhân vật đứng yên tại chỗ trong mọi clip', 'Nếu clip cần di chuyển (đi/chạy) mà Hips không dịch chuyển thì kiểm tra lại track Hips trong file gốc.'); } },
+        return tRes('WARN', 'không có root motion', rm.detail + ' — nhân vật đứng yên tại chỗ trong mọi clip', 'Nếu clip cần di chuyển (đi/chạy) mà Hips không dịch chuyển thì kiểm tra lại track Hips trong file gốc.', 'Hips'); } },
     { id: 'm_rest', label: 'Tư thế nghỉ Mixamo (T-pose / A-pose)', kinds: ['mixamo'],
       run(sc) { const a = armAngle(sc);
         if (!a) return tRes('WARN', 'không đo được góc tay', 'thiếu vai hoặc bàn tay nên không đo được tư thế nghỉ', 'Sửa xong mục vai trò rồi chạy lại bộ test.');
@@ -777,7 +787,8 @@ const RIGCHECK = (() => {
         const ends = endJoints(sc).length;
         if (!m.missing.length && !extra.length) return tRes('PASS', 'đủ vai trò, không thừa khớp', m.summary, '');
         if (m.missing.length) { const coreMiss = m.missing.filter(x => x.sk === 'root' || CORE_SK.includes(x.sk));
-          return tRes(coreMiss.length ? 'FAIL' : 'WARN', `${m.matchedCount}/23 vai trò` + (extra.length ? ` · thừa ${extra.length} khớp` : ''), m.summary + (extra.length ? ` · khớp thừa (không thuộc 23 vai trò): ${extra.slice(0, 5).join(', ')}` : ''), 'Vào tab 9 sửa định nghĩa vai trò, hoặc vào tab 6 thêm xương còn thiếu.'); }
+          return tRes(coreMiss.length ? 'FAIL' : 'WARN', `${m.matchedCount}/23 vai trò` + (extra.length ? ` · thừa ${extra.length} khớp` : ''), m.summary + (extra.length ? ` · khớp thừa (không thuộc 23 vai trò): ${extra.slice(0, 5).join(', ')}` : ''), 'Vào tab 9 sửa định nghĩa vai trò, hoặc vào tab 6 thêm xương còn thiếu.',
+            coreMiss.length ? roleCanon(coreMiss[0].sk) : roleCanon(m.missing[0].sk)); }
         return tRes('WARN', `thừa ${extra.length} khớp (+ ${ends} khớp End)`, `khớp thừa không thuộc 23 vai trò: ${extra.slice(0, 5).join(', ')}`, 'Khớp End/toe là bình thường — chỉ cần chắc chúng không phải xương thừa vô dụng.'); } },
     { id: 'tr_skin', label: 'Skin binding Tripo', kinds: ['tripo'],
       run(sc) { if (!sc.meshes.length) return tRes('WARN', 'không có mesh', 'rig chỉ có xương, không có mesh', 'Nhập file Tripo có mesh để kiểm skin.');

@@ -22,6 +22,9 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:0;height:calc(10
 #vid,#ov2d{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .tb{position:absolute;left:8px;top:8px;display:flex;flex-wrap:wrap;gap:4px;max-width:calc(100% - 16px)}
 .tb label{background:rgba(20,24,32,.78);border:1px solid var(--line);padding:3px 7px;border-radius:7px;font-size:12px;cursor:pointer;user-select:none;display:flex;gap:4px;align-items:center}
+/* Đội L (v8): nút chụp frame nhanh, luôn thấy trên viewport — bấm là chụp ngay,
+   gọi lại đúng handler #bCapOne (tab 5) nên không nhân đôi logic chụp/tải ảnh. */
+.tb button.capquick{background:rgba(20,24,32,.85);border:1px solid var(--acc);padding:3px 7px;border-radius:7px;font-size:12px;cursor:pointer;color:var(--txt);font-weight:650;flex:none;white-space:nowrap}
 .legend{position:absolute;right:8px;bottom:8px;font-size:11px;color:var(--mut);background:rgba(20,24,32,.7);padding:4px 8px;border-radius:7px;max-width:60%}
 .timeline{display:flex;align-items:center;gap:8px;padding:8px 10px;border-top:1px solid var(--line);background:var(--panel)}
 .timeline input[type=range]{flex:1;accent-color:var(--acc)}
@@ -100,7 +103,11 @@ details.sec>div{padding:2px 12px 10px}
   .stage{border-right:0;border-bottom:1px solid var(--line);height:47vh;height:47dvh;flex:none}
   .views.withvid{grid-template-columns:1fr;grid-template-rows:1fr 1fr}
   aside{flex:1;min-height:0}#log{height:64px;flex:none}.pill{max-width:40vw}
-  .tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.tabs button{padding:8px 9px;font-size:13px}
+  .tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;
+    /* Đội L (v8): thanh tab dài 2363px trên màn 390px mà không có dấu hiệu cuộn —
+       tab "5 · Kiểm thử" nằm ngoài mép phải, user tưởng mất. Làm mờ mép phải để
+       báo còn tab nữa (không đổi hành vi cuộn, không đụng handler tab ở 12_ui.js). */
+    -webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
   .pane{padding:10px 10px 40px}
   #capGal{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
   .tb{gap:3px;flex-wrap:nowrap;overflow-x:auto;left:6px;right:6px;max-width:none;scrollbar-width:none}.tb label{padding:2px 6px;font-size:11px;flex:none}
@@ -119,6 +126,10 @@ details.sec>div{padding:2px 12px 10px}
     <div class="views" id="views">
       <div class="vp"><canvas id="gl"></canvas>
         <div class="tb">
+          <!-- Đội L (v8): nút chụp nhanh đặt ĐẦU thanh công cụ viewport nên luôn thấy
+               (mobile .tb cuộn ngang — đặt cuối hàng sẽ lại bị khuất như tab 5).
+               onclick gọi lại #bCapOne: cùng 1 handler, cùng CAP.shots + tải PNG. -->
+          <button type="button" id="bCapQuick" class="capquick" title="Chụp frame hiện tại (như nút trong tab 5 · Kiểm thử)" onclick="document.getElementById('bCapOne').click()">📷 Chụp frame</button>
           <label><input type="checkbox" id="vMesh" checked>Mesh</label><label><input type="checkbox" id="vSkel" checked>Xương</label>
           <label><input type="checkbox" id="vLm" checked>Điểm mocap</label><label><input type="checkbox" id="vGrid" checked>Lưới</label>
           <label><input type="checkbox" id="vXray">X-quang</label><label><input type="checkbox" id="vVid">Video</label>
@@ -226,16 +237,19 @@ details.sec>div{padding:2px 12px 10px}
       <div class="note"><b>Blender</b>: File → Import → FBX / glTF / Motion Capture (.bvh), BVH chọn tỉ lệ 0.01 nếu xuất cm.<br><b>Unity</b>: kéo FBX vào, Rig → Humanoid. <b>Unreal</b>: Import FBX, chọn Skeleton có sẵn nếu tên xương trùng.<br><b>Mixamo</b>: chỉ nhận <i>nhân vật</i> (FBX/OBJ) để tự rig, không nhận file chuyển động; dùng bộ tên Mixamo để áp clip này lên nhân vật Mixamo trong Blender/Unity.<br><b>Tripo</b>: rig của Tripo dùng tên mixamorig: — chọn bộ “Tripo” hoặc mở chính GLB/FBX Tripo ở tab Rig đích.</div>
     </div>
     <div class="pane" id="p-test">
+      <!-- Đội L (v8): nhóm chụp frame đưa lên ĐẦU pane test (trước đây nằm cuối pane,
+           sau bảng kiểm thử dài — mở tab 5 chỉ thấy "Chạy toàn bộ kiểm thử", phải cuộn
+           pane mới tới nút chụp). Nội dung + id giữ nguyên, chỉ đổi thứ tự. -->
+      <h3>Chụp frame · kiểm thử hình ảnh</h3>
+      <div class="row"><label>Góc chụp</label><select id="capView"><option value="">Như viewport</option><option value="front">Trước</option><option value="left">Bên</option><option value="top">Trên</option><option value="back">Sau</option></select><label>Số frame</label><input type="number" id="capN" value="12" min="2" max="64" style="max-width:70px"></div>
+      <div class="btns"><button class="btn sec" id="bCapOne">📷 Chụp frame hiện tại</button><button class="btn sec" id="bCapSheet">Bảng frame (contact sheet)</button><button class="btn" id="bCapTest">Kiểm thử hình: GLB / FBX / BVH vs gốc</button><button class="btn sec" id="bCapClear">🗑 Xoá hết ảnh</button></div>
+      <div class="gallery" id="capGal"></div>
       <h3>Bộ kiểm thử</h3>
       <div class="row"><button class="btn" id="bTests">Chạy toàn bộ kiểm thử</button><button class="btn sec" id="bTestJson" disabled>Tải báo cáo .json</button></div>
       <div class="prog"><i id="tprog"></i></div>
       <div class="score" id="tScore"></div>
       <div class="row"><label>Lọc</label><select id="tFilter"><option value="">Tất cả</option><option value="A">A · Toán</option><option value="B">B · Khứ hồi file</option><option value="C">C · Cấu trúc file</option><option value="D">D · Độ chính xác bộ giải</option><option value="E">E · Làm sạch / khoá chân</option><option value="F">F · Bộ tên rig</option><option value="G">G · Clip / file đã xuất</option><option value="H">H · Dựng xương / chibi</option><option value="I">I · Gắn da &amp; weight</option><option value="J">J · IK / FK</option><option value="K">K · Định nghĩa · Hình · Remap</option><option value="L">L · IK/FK mở rộng</option><option value="M">M · Ảnh chụp frame</option><option value="N">N · Nâng cao / Auto-Rig</option><option value="O">O · Tay hòa thượng</option><option value="P">P · Gắn da / bộ phận</option><option value="X">X · Chụp frame</option><option value="AC">AC · Hồi quy clip Run</option><option value="Q">Q · Kiểm tra Rig 3DLabTools</option><option value="R">R · BVH Export</option><option value="S">S · IK/FK mở rộng</option><option value="T">T · Mocap video</option><option value="U">U · Viewport</option><option value="V">V · Rig trên viewport</option><option value="W">W · Import GLB/FBX</option><option value="Y">Y · Mobile panels</option><option value="Z">Z · Kiểu tay</option><option value="AA">AA · Sửa lỗi Auto-Rig Gen AI</option><option value="AB">AB · Sửa lỗi hòa thượng</option><option value="AD">AD · Auto Gen IK/FK</option><option value="AE">AE · Công thức chibi</option><option value="AF">AF · Rig Controls</option><option value="AG">AG · Skeleton</option><option value="AH">AH · IK/FK mở rộng tiếp</option><option value="AI">AI · Skeleton Auto Gen AI</option><option value="!">Chỉ WARN + FAIL</option></select></div>
       <table id="tTable"></table>
-          <h3>Chụp frame · kiểm thử hình ảnh</h3>
-      <div class="row"><label>Góc chụp</label><select id="capView"><option value="">Như viewport</option><option value="front">Trước</option><option value="left">Bên</option><option value="top">Trên</option><option value="back">Sau</option></select><label>Số frame</label><input type="number" id="capN" value="12" min="2" max="64" style="max-width:70px"></div>
-      <div class="btns"><button class="btn sec" id="bCapOne">📷 Chụp frame hiện tại</button><button class="btn sec" id="bCapSheet">Bảng frame (contact sheet)</button><button class="btn" id="bCapTest">Kiểm thử hình: GLB / FBX / BVH vs gốc</button><button class="btn sec" id="bCapClear">🗑 Xoá hết ảnh</button></div>
-      <div class="gallery" id="capGal"></div>
 </div>
     <div class="pane" id="p-bone">
       <details class="sec" open><summary>Tạo xương theo tỉ lệ (chibi · thấp lùn · người thường)</summary><div>
@@ -287,6 +301,14 @@ details.sec>div{padding:2px 12px 10px}
         <div class="row"><label><input type="checkbox" id="wEnds" checked> Bỏ xương đầu mút</label><label><input type="checkbox" id="wWeld" checked> Gộp đỉnh trùng (đường may UV)</label></div>
         <button class="btn big ok" id="bBind">🦴 Gắn da vào xương — tự tính weight</button>
         <div class="note" id="bindInfo">Áp dụng cho mesh của rig đích hiện tại (ma-nơ-canh, model đã rig cần rig lại, hoặc mesh vừa khớp xương).</div>
+        <div class="row"><label>Phương pháp Auto Gen</label><select id="agwMethod"><option value="heat">Nhiệt / khuếch tán (khuyên dùng)</option><option value="envelope">Bao (envelope) theo khoảng cách</option></select><label><input type="checkbox" id="agwMirror" checked> Gương trái ↔ phải</label></div>
+        <div class="row"><label>Làm mượt thêm sau bind</label><select id="agwSmooth"><option value="0">Không</option><option value="2" selected>2 lượt</option><option value="4">4 lượt</option></select></div>
+        <button class="btn big ok" id="bAutoWeight">✨ Auto Gen Weight</button>
+        <div class="row"><button class="btn sec" id="agwHeat">Xem heatmap trước/sau</button><button class="btn sec" id="agwLeak">Chạy kiểm tra rò weight</button><button class="btn sec" id="agwCancel" disabled>Huỷ</button></div>
+        <div class="note" id="agwProg"></div>
+        <div class="note" id="agwOut">Auto Gen Weight: bind (heat/envelope) → làm mượt thêm → gương trái↔phải → chuẩn hoá tổng = 1. Dùng được cho nhân vật vừa import lẫn vừa Auto Gen Skeleton. Sau khi gen, chỉnh tay tiếp bằng cọ 🖌 Cọ vẽ weight đã có (chế độ Cọ trên viewport) — không cần cọ mới.</div>
+        <div id="agwShots"></div>
+        <div class="note" id="agwLeakOut"></div>
       </div></details>
       <details class="sec" open><summary>Xem &amp; vẽ weight</summary><div>
         <div class="row"><label><input type="checkbox" id="wHeat"> Bản đồ nhiệt weight</label></div>

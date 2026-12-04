@@ -54,13 +54,58 @@ const CTRL = (() => {
     return { R, o: M.add(o, off), sz }; }
   function shapeLines(sc, j, s, W) { if (!s || s.hidden || !LIB[s.type]) return []; const T = shapeMat(sc, j, s, W); if (!T) return []; const out = [];
     for (const pl of LIB[s.type]()) { const P = pl.map(p => M.add(T.o, M.m3v(T.R, M.scl(s.mx ? [-p[0], p[1], p[2]] : p, T.sz)))); for (let i = 0; i < P.length - 1; i++) out.push([P[i], P[i + 1]]); } return out; }
+  /* ---------- shape đầu theo mesh đầu thật (M2, v8) ----------
+     Công thức cũ (size = max(0.08, L·0.8) với L = độ dài xương đầu) hỏng khi xương đầu
+     dài bất thường: hòa thượng L = 0,716 m (gồm mũ) → vòng R = 573 mm, tâm cao hơn
+     khớp đầu 394 mm — to gấp ~1,4× và lệch trục so với mesh đầu thật (R ngang 403 mm).
+     Công thức mới: lấy đỉnh mesh có xương weight trội thuộc cây con của khớp Head
+     (Head + con cháu, không lấy cổ), tâm = tâm bbox các đỉnh đó, bán kính = 1,2× bán
+     kính lớn nhất trong mặt phẳng hình (⊥ xương đầu) quanh tâm. Dự phòng: đỉnh vùng
+     'head' của PARTS nếu cây đầu cho < 8 đỉnh; công thức xương cũ nếu không có mesh.
+     Trả null khi không đo được (kẻ gọi dùng lại công thức cũ). */
+  function headMeshShape(sc, hj, fr) {
+    try {
+      const W = SK.worldRest(sc), H = fr.H, f = fr.map.get(hj);
+      if (!W || !f || !sc.meshes || !sc.meshes.length) return null;
+      const js = new Set(sc.joints), sub = new Set([hj]);
+      { const st = [hj]; while (st.length) { const j = st.pop(); for (const c of sc.nodes[j].children) if (js.has(c)) { sub.add(c); st.push(c); } } }
+      let pts = [];
+      const posOf = m => { try { if (typeof RIG !== 'undefined' && RIG.restPN) return RIG.restPN(sc, m).P; } catch (e) { /* rớt xuống m.pos */ } return m.pos; };
+      for (const m of sc.meshes) {
+        if (!m.wgt || !m.jnt || !m.pos) continue;
+        const P = posOf(m), nv = P.length / 3;
+        for (let v = 0; v < nv; v++) { let bj = -1, bw = 0;
+          for (let c = 0; c < 4; c++) { const w = m.wgt[v * 4 + c]; if (w > bw) { bw = w; bj = m.jnt[v * 4 + c]; } }
+          if (bw > 0 && sub.has(sc.joints[bj])) pts.push([P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]); }
+      }
+      if (pts.length < 8 && typeof PARTS !== 'undefined' && PARTS.vertexParts && PARTS.LIST) { // dự phòng: vùng 'head' của PARTS
+        const hi = PARTS.LIST.indexOf('head'); pts = [];
+        for (const m of sc.meshes) { if (!m.pos) continue; const P = posOf(m), nv = P.length / 3; let vp = null;
+          try { vp = PARTS.vertexParts(sc, m); } catch (e) { vp = null; } if (!vp) continue;
+          for (let v = 0; v < nv; v++) if (vp.part[v] === hi) pts.push([P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]); }
+      }
+      if (pts.length < 8) return null;
+      const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+      for (const p of pts) for (let c = 0; c < 3; c++) { mn[c] = Math.min(mn[c], p[c]); mx[c] = Math.max(mx[c], p[c]); }
+      const C = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2];
+      const Bw = M.m3mul(M.m4rot3(W[hj]), f.B); // cột = trục khung (world, nghỉ)
+      const X = [Bw[0], Bw[3], Bw[6]], Y = [Bw[1], Bw[4], Bw[7]], Z = [Bw[2], Bw[5], Bw[8]];
+      let rad = 0;
+      for (const p of pts) { const d = M.sub(p, C); rad = Math.max(rad, Math.hypot(M.dot(d, X), M.dot(d, Z))); }
+      if (!isFinite(rad) || rad < 0.01 * H || rad > 0.75 * H) return null;
+      const dC = M.sub(C, M.m4pos(W[hj])), alongLen = M.dot(dC, Y), along = alongLen / f.len;
+      if (!isFinite(along) || Math.abs(along) > 2) return null;
+      const r = M.sub(dC, M.scl(Y, alongLen)); // phần lệch ngang/trước-sau so với trục xương
+      return { type: 'circle', size: (1.2 * rad) / H, along, off: [M.dot(r, X) / H, 0, M.dot(r, Z) / H] };
+    } catch (e) { return null; }
+  }
   /* hình mặc định theo vai trò */
   function autoShapes(sc) { const R = SK.roles(sc), byJ = new Map(Object.entries(R).map(([r, j]) => [j, r])), fr = frames(sc), H = fr.H, out = {};
     for (const j of sc.joints) { const role = byJ.get(j) || '', name = sc.nodes[j].name, f = fr.map.get(j); const L = f ? f.len / H : 0.05; let s;
       if (role === 'hips') s = { type: 'hexagon', size: 0.13, along: 0 };
       else if (role === 'spine' || role === 'chest') s = { type: 'circle', size: Math.max(0.09, L * 1.1), along: 0.5 };
       else if (role === 'neck') s = { type: 'circle', size: 0.055, along: 0.5 };
-      else if (role === 'head') s = { type: 'circle', size: Math.max(0.08, L * 0.8), along: 0.55 };
+      else if (role === 'head') s = headMeshShape(sc, j, fr) || { type: 'circle', size: Math.max(0.08, L * 0.8), along: 0.55 };
       else if (role.startsWith('shoulder')) s = { type: 'arrow', size: 0.04, along: 0.6, rot: [0, 90, 0], off: [0, 0, 0] };
       else if (/^(upperarm|lowerarm|upperleg|lowerleg)/.test(role)) s = { type: 'circle', size: Math.max(0.035, L * 0.28), along: 0.5 };
       else if (role.startsWith('hand')) s = { type: 'cube', size: 0.03, along: 0.45 };

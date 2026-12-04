@@ -17,9 +17,9 @@
   pane.className = 'pane'; pane.id = 'p-aifix';
   pane.innerHTML = `
   <h3>🔧 Sửa lỗi Auto-Rig Gen AI</h3>
-  <div class="note">Tự phát hiện 6 loại lỗi rig do AI tạo ra trên rig đang nạp (hòa thượng mẫu, rig chibi, rig vừa import GLB/FBX): khớp lệch trục · roll xương sai · xoắn cổ tay/cẳng tay · chuỗi xương đứt · thiếu khớp · weight rò. Chỉ sửa khi bạn bấm nút — không tự sửa lúc tải trang. Thiếu khớp thì <b>không tự bịa xương</b>, chỉ đề xuất thêm theo mẫu preset.</div>
-  <div class="row"><button class="btn big" id="afxDetect">🔍 Phát hiện lỗi rig</button><button class="btn big ok" id="afxFixAll">🔧 Sửa hết</button><button class="btn sec" id="afxUndo">↶ Hoàn tác sửa</button><button class="btn sec" id="afxRecheck">🔁 Chạy lại kiểm tra</button></div>
-  <div class="row"><label>Lọc</label><select id="afxFilter"><option value="">Tất cả</option><option value="FAIL">FAIL</option><option value="WARN">WARN</option><option value="axis">Lệch trục</option><option value="roll">Roll sai</option><option value="twist">Xoắn</option><option value="broken">Chuỗi đứt</option><option value="missing">Thiếu khớp</option><option value="leak">Weight rò</option></select><span class="mono" id="afxScore"></span></div>
+  <div class="note">Tự phát hiện 7 loại lỗi rig do AI tạo ra trên rig đang nạp (hòa thượng mẫu, rig chibi, rig vừa import GLB/FBX): khớp lệch trục · roll xương sai · xoắn cổ tay/cẳng tay · chuỗi xương đứt · thiếu khớp · weight rò · tay áo dính thân. Chỉ sửa khi bạn bấm nút — không tự sửa lúc tải trang. Thiếu khớp thì <b>không tự bịa xương</b>, chỉ đề xuất thêm theo mẫu preset.</div>
+  <div class="row"><button class="btn big" id="afxDetect">🔍 Phát hiện lỗi rig</button><button class="btn big ok" id="afxFixAll">🔧 Sửa hết</button><button class="btn sec" id="afxUndo">↶ Hoàn tác sửa</button><button class="btn sec" id="afxRecheck">🔁 Chạy lại kiểm tra</button><button class="btn sec" id="afxCap">📷 Chụp frame ở tư thế này</button><button class="btn sec" id="afxCapMulti">📷📷 Chụp 4 góc</button><button class="btn sec" id="afxCapSeq">🎞 Dãy frame quanh lỗi</button><button class="btn sec" id="afxCapAnn">⭕ Khoanh khớp lỗi</button><button class="btn sec" id="afxCapCmp">🔍 So sánh trước/sau</button></div>
+  <div class="row"><label>Lọc</label><select id="afxFilter"><option value="">Tất cả</option><option value="FAIL">FAIL</option><option value="WARN">WARN</option><option value="axis">Lệch trục</option><option value="roll">Roll sai</option><option value="twist">Xoắn</option><option value="broken">Chuỗi đứt</option><option value="missing">Thiếu khớp</option><option value="leak">Weight rò</option><option value="sleeve">Tay áo dính thân</option></select><span class="mono" id="afxScore"></span></div>
   <div class="score" id="afxSummary">Chưa chạy phát hiện lỗi.</div>
   <div style="max-height:360px;overflow:auto"><table id="afxTable"></table></div>
   <h3>Kết quả sửa</h3>
@@ -73,6 +73,54 @@
       logLine('Chạy lại kiểm tra: ' + r.summary); }
     catch (e) { $('afxChecks').textContent = 'Lỗi kiểm tra: ' + e.message; } };
   $('afxFilter').onchange = render;
+  /* Đội L (v8): chụp frame ở tư thế hiện tại để soi lỗi đang sửa — dùng đúng
+     CAP.frame như nút gốc #bCapOne (fit khung, không lớp phủ debug), ảnh thêm vào
+     CAP.shots qua BVHAPP.addShot (hiện trong #capGal, tab 5) + tải PNG về máy,
+     không đè ảnh cũ. */
+  $('afxCap').onclick = () => { if (!S.target || !S.targetItem) { $('afxSummary').textContent = 'Chưa có rig đang nạp — mở nhân vật trước rồi chụp.'; return; }
+    try { const k = S.anim ? A.frameK() : 0; const a = S.anim;
+      const url = CAP.frame(S.targetItem, a, k, { overlays: false, grid: true });
+      const label = CAP.shotLabel((a ? a.name : S.target.name) + ' · sửa lỗi', k, a ? a.fps : 0);
+      if (A.addShot) A.addShot(label, url);
+      CAP.dl(url, label.replace(/[^\w.-]+/g, '_') + '.png');
+      logLine('Đã chụp frame ' + k + ' ở tư thế hiện tại (lưu vào mục Chụp frame, tab 5).');
+    } catch (e) { $('afxSummary').textContent = 'Chụp lỗi: ' + e.message; } };
+  /* Đội W (v8): chụp mở rộng trong tab sửa lỗi — chỉ THÊM nút, không sửa #afxCap
+     của Đội L. Khớp lỗi lấy từ lỗi đầu tiên trong kết quả phát hiện gần nhất
+     (cur.issues[0].name); frame lỗi = frame hiện tại của timeline (hàng AIFIX
+     không mang frame — nhãn ghi rõ, không bịa frame). Ảnh vào CAP.shots qua
+     A.renderShot (hiện trong #capGal, tab 5), không đè ảnh cũ. */
+  const afxShot = s => { if (A.renderShot) A.renderShot(s); else if (A.addShot) A.addShot(s.label, s.url); };
+  /* Đội W (v8): issue.name là TÊN HIỂN THỊ (vd. "Chân trái ← Chân phải" của lỗi
+     rò weight) — KHÔNG phải tên khớp; khớp thật nằm ở issue.joint (chỉ số node,
+     null với lỗi rò/thiếu khớp). Lấy lỗi đầu tiên CÓ khớp; không có thì quét tên
+     khớp trong chi tiết lỗi, cuối cùng mới dùng xương đang chọn. */
+  const afxJoint = () => { const iss = cur && cur.issues && cur.issues.find(i => i.joint != null);
+    if (iss && S.target && S.target.nodes[iss.joint]) return S.target.nodes[iss.joint].name;
+    if (cur && cur.issues && cur.issues.length && S.target) { const sc = S.target, strip = n => String(n || '').replace(/^mixamorig:/, '');
+      const text = cur.issues.map(i => (i.name || '') + ' | ' + (i.detail || '')).join(' | ');
+      for (const n of sc.joints.map(j => sc.nodes[j].name).sort((a, b) => b.length - a.length)) { const re = new RegExp('(^|[^A-Za-z0-9_:])' + strip(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^A-Za-z0-9_]|$)'); if (re.test(text)) return n; } }
+    return (S.target && A.U && A.U.sel != null ? S.target.nodes[A.U.sel].name : null); };
+  const afxFrame = () => S.anim ? A.frameK() : 0;
+  $('afxCapMulti').onclick = () => { if (!S.target || !S.targetItem) { $('afxSummary').textContent = 'Chưa có rig đang nạp — mở nhân vật trước rồi chụp.'; return; }
+    try { const list = CAP.captureMultiAngle(S.targetItem, S.anim, afxFrame(), { joint: afxJoint() });
+      list.forEach(afxShot); logLine('Đã chụp 4 góc ở frame ' + afxFrame() + ' (trước/sau/nghiêng trái/trên) — xem trong mục Chụp frame, tab 5.'); }
+    catch (e) { $('afxSummary').textContent = 'Chụp 4 góc lỗi: ' + e.message; } };
+  $('afxCapSeq').onclick = () => { if (!S.target || !S.targetItem) { $('afxSummary').textContent = 'Chưa có rig đang nạp — mở nhân vật trước rồi chụp.'; return; }
+    try { const r = CAP.captureSequence(S.targetItem, S.anim, afxFrame(), 5, { joint: afxJoint() });
+      r.shots.forEach(afxShot); afxShot(r.sheetShot); logLine('Đã chụp dãy ' + r.frames.length + ' frame quanh frame ' + afxFrame() + ' (' + r.frames.join(', ') + ') + 1 bảng sheet.'); }
+    catch (e) { $('afxSummary').textContent = 'Chụp dãy frame lỗi: ' + e.message; } };
+  $('afxCapAnn').onclick = async () => { /* khoanh lên ảnh đơn frame gần nhất còn lưu camera (có s.it) — không khoanh lên bảng sheet/lưới */
+    const last = [...CAP.shots].reverse().find(s => s.it); if (!last) { $('afxSummary').textContent = 'Chưa có ảnh đơn frame nào để khoanh — chụp 1 ảnh trước (bảng sheet/lưới không khoanh được).'; return; }
+    const j = afxJoint() || last.joint; if (!j) { $('afxSummary').textContent = 'Chưa rõ khớp lỗi: bấm “Phát hiện lỗi rig” trước, hoặc chọn 1 xương.'; return; }
+    try { const r = await CAP.annotateShot(last.id, j);
+      if (!r.ok) { $('afxSummary').textContent = 'Không khoanh được: ' + r.reason; return; }
+      if (A.updateShotFigure) A.updateShotFigure(last.id);
+      logLine('Đã khoanh khớp ' + j + ' lên ảnh mới nhất (chiếu lại đúng camera lúc chụp).'); }
+    catch (e) { $('afxSummary').textContent = 'Khoanh khớp lỗi: ' + e.message; } };
+  $('afxCapCmp').onclick = () => { const ss = CAP.shots; if (ss.length < 2) { $('afxSummary').textContent = 'Cần ít nhất 2 ảnh trong lịch sử chụp để so sánh — chụp “trước khi sửa” rồi chụp lại “sau khi sửa”.'; return; }
+    if (A.showCompare) { A.showCompare(ss[ss.length - 2].id, ss[ss.length - 1].id); logLine('Đang so sánh 2 ảnh mới nhất — kéo thanh trượt trong mục Chụp frame, tab 5.'); }
+    else $('afxSummary').textContent = 'Chưa có khung so sánh (thiếu A.showCompare).'; };
   $('afxTable').addEventListener('click', e => { const b = e.target.closest('button[data-fix]'); if (!b) return;
     try { const r = FX.fixOne(b.dataset.fix, S.target);
       logLine('• ' + (r.joint || r.id) + ': ' + (r.before || '') + ' → ' + (r.after || '') + ' — ' + r.detail);

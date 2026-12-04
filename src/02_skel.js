@@ -182,9 +182,10 @@ const SK = (() => {
     return { lo, hi, h: hi - lo }; };
   /* LBS trên CPU (dùng cho kiểm thử + tính chiều cao) */
   const skinPositions = (sc, m, W) => { const n = m.pos.length / 3, out = new Float32Array(n * 3);
+    if (!sc.joints.length) return Float32Array.from(m.pos);   // v8 tích hợp: mesh chưa rig — vị trí skin = vị trí nghỉ (trước đây S[0] undefined → SK.height ném lỗi, giết vòng lặp vẽ)
     const S = sc.joints.map((j, k) => M.m4mul(W[j], sc.ibm[k]));
     for (let v = 0; v < n; v++) { let x = 0, y = 0, z = 0; const p = [m.pos[v * 3], m.pos[v * 3 + 1], m.pos[v * 3 + 2]];
-      for (let c = 0; c < 4; c++) { const w = m.wgt[v * 4 + c]; if (w <= 0) continue; const q = M.m4pt(S[m.jnt[v * 4 + c]], p); x += w * q[0]; y += w * q[1]; z += w * q[2]; }
+      for (let c = 0; c < 4; c++) { const w = m.wgt[v * 4 + c]; if (w <= 0) continue; const Sk = S[m.jnt[v * 4 + c]]; if (!Sk) continue; const q = M.m4pt(Sk, p); x += w * q[0]; y += w * q[1]; z += w * q[2]; }
       out[v * 3] = x; out[v * 3 + 1] = y; out[v * 3 + 2] = z; } return out; };
   return { ROLE_PATTERNS, sideOf, roleOf, mapRoles, CANON, PRESETS, isEnd, newScene, worldRest, worldAt, localMat, jointNames, roles, rolesAuto, buildSkeleton, order, height, skinPositions };
 })();

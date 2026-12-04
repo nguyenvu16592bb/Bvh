@@ -79,11 +79,29 @@
      nguyên khoảng trắng/ký tự lạ, có thể lưu sai tên trên điện thoại). Ảnh chụp
      chỉ mất khi tải lại trang (giữ trong bộ nhớ + DOM): đổi tab/đổi clip vẫn còn. */
   const shotFile = label => label.replace(/[^\w.-]+/g, '_') + '.png';
-  function addShot(label, url) { const id = CAP.nextShotId(); CAP.shots.push({ id, label, url }); const g = $('capGal'); const f = document.createElement('figure'); f.dataset.shot = id;
-    f.innerHTML = `<img src="${url}" alt=""><figcaption><span>${A.esc(label)}</span><button class="tbtn capdel" title="Xoá ảnh này">✕</button></figcaption>`;
-    f.querySelector('img').onclick = () => CAP.dl(url, shotFile(label));
-    f.querySelector('.capdel').onclick = ev => { ev.stopPropagation(); removeShot(id); };
-    g.prepend(f); return id; }
+  /* Đội W (v8): xem lại ảnh lớn (lightbox) — bấm ảnh mở lớn, bấm ✕/nền để đóng;
+     nút ↓ tải về từng ảnh (CAP.dl — đã kiểm còn chạy); nút ✕ xoá từng ảnh.
+     Lịch sử chụp CHỈ trong phiên làm việc (CAP.shots trong bộ nhớ + DOM):
+     tải lại trang là mất — KHÔNG lưu dataURL lớn vào localStorage (mỗi ảnh
+     vài trăm KB–vài MB, localStorage chỉ ~5 MB, dễ đầy + làm chậm trang). */
+  function openLightbox(url, label) { let lb = $('capLight');
+    if (!lb) { lb = document.createElement('div'); lb.id = 'capLight';
+      lb.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:99;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px';
+      lb.innerHTML = `<img style="max-width:96vw;max-height:82vh;border:1px solid #555;border-radius:8px"><div style="display:flex;gap:8px;align-items:center"><span style="color:#fff;font:12px sans-serif"></span><button class="btn sec">↓ Tải về</button><button class="btn sec">✕ Đóng</button></div>`;
+      lb.addEventListener('click', e => { if (e.target === lb || e.target.textContent === '✕ Đóng') lb.remove(); });
+      lb.querySelectorAll('button')[0].onclick = () => CAP.dl(lb.querySelector('img').src, shotFile(lb.querySelector('span').textContent));
+      document.body.appendChild(lb); }
+    lb.querySelector('img').src = url; lb.querySelector('span').textContent = label; lb.style.display = 'flex'; }
+  function renderShot(s) { const g = $('capGal'); if (!g || g.querySelector(`figure[data-shot="${s.id}"]`)) return s.id;
+    const f = document.createElement('figure'); f.dataset.shot = s.id;
+    f.innerHTML = `<img src="${s.url}" alt=""><figcaption><span>${A.esc(s.label)}</span><button class="tbtn capdl" title="Tải ảnh này về">↓</button><button class="tbtn capdel" title="Xoá ảnh này">✕</button></figcaption>`;
+    f.querySelector('img').onclick = () => openLightbox(s.url, s.label);
+    f.querySelector('.capdl').onclick = ev => { ev.stopPropagation(); CAP.dl(s.url, shotFile(s.label)); };
+    f.querySelector('.capdel').onclick = ev => { ev.stopPropagation(); removeShot(s.id); };
+    g.prepend(f); return s.id; }
+  function updateShotFigure(id) { const s = CAP.shots.find(x => x.id === id); const f = document.querySelector(`#capGal figure[data-shot="${id}"]`);
+    if (!s || !f) return; f.querySelector('img').src = s.url; f.querySelector('figcaption span').textContent = s.label; }
+  function addShot(label, url) { const id = CAP.nextShotId(); const s = { id, label, url }; CAP.shots.push(s); renderShot(s); return id; }
   function removeShot(id) { const i = CAP.shots.findIndex(s => s.id === id); if (i >= 0) CAP.shots.splice(i, 1);
     const f = document.querySelector(`#capGal figure[data-shot="${id}"]`); if (f) f.remove(); }
   function clearShots() { CAP.shots.length = 0; $('capGal').innerHTML = ''; }
@@ -100,7 +118,61 @@
   $('bCapTest').onclick = async () => { const sc = TS(); if (!sc) return; const anim = S.anim || RIG.romAnim(sc); if (!sc.meshes.length) status('Rig không có mesh: chỉ kiểm thử BVH'); $('bCapTest').disabled = true; status('Đang chụp & so khớp hình…');
     try { const r = await CAP.visualTest(sc, anim, { view: $('capView').value || 'front' }); for (const im of r.imgs) addShot(im.label, im.url); S.testRows = r.rows.concat(S.testRows.filter(x => x.group !== 'M')); A.renderTests(); $('tFilter').value = ''; A.renderTests();
       log(`Kiểm thử hình: ${r.rows.filter(x => x.status === 'PASS').length}/${r.rows.length} PASS`); status('Kiểm thử hình xong (nhóm M)'); } catch (e) { log('Kiểm thử hình lỗi:', e.message); } finally { $('bCapTest').disabled = false; } };
+  // ---------- Đội W (v8): chụp mở rộng — nút chèn bằng JS (không sửa 00_shell.html) ----------
+  /* Hàng test không mang frame nên "chụp ở tư thế lỗi" chụp frame hiện tại của
+     timeline + ghi rõ trong nhãn (không bịa frame); khớp lỗi suy từ tên khớp xuất
+     hiện trong hàng test được bấm, nếu không có thì lấy xương đang chọn (U.sel). */
+  let lastTestRow = null; // {name, status, detail, value, joint}
+  function inferJointFromText(sc, text) { if (!sc || !text) return null;
+    const strip = n => String(n || '').replace(/^mixamorig:/, '');
+    const names = sc.joints.map(j => sc.nodes[j].name).sort((a, b) => b.length - a.length);
+    for (const n of names) { const re = new RegExp('(^|[^A-Za-z0-9_:])' + strip(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^A-Za-z0-9_]|$)');
+      if (re.test(text) || re.test(strip(text))) return n; }
+    return null; }
+  const tTableEl = $('tTable');
+  if (tTableEl) tTableEl.addEventListener('click', e => { const tr = e.target.closest('tr'); if (!tr || !S.testRows.length) return;
+    const idx = [...tTableEl.querySelectorAll('tr')].indexOf(tr) - 1; // trừ hàng tiêu đề
+    const rows = S.testRows.filter(r => !$('tFilter').value || ($('tFilter').value === '!' ? ['WARN', 'FAIL'].includes(r.status) : r.group === $('tFilter').value));
+    const r = rows[idx]; if (!r) return;
+    lastTestRow = { name: r.name, status: r.status, detail: r.detail || '', value: r.value || '', joint: inferJointFromText(S.target, (r.name || '') + ' | ' + (r.detail || '') + ' | ' + (r.value || '')) };
+    const info = $('capErrInfo'); if (info) info.textContent = 'Lỗi đang chọn: [' + lastTestRow.status + '] ' + lastTestRow.name + (lastTestRow.joint ? ' · khớp ' + lastTestRow.joint : ' · chưa rõ khớp — sẽ dùng xương đang chọn (nếu có)'); });
+  const capExt = document.createElement('div'); capExt.id = 'capExt';
+  capExt.innerHTML = `<div class="btns"><button class="btn sec" id="bCapErr">📷 Chụp ở tư thế lỗi</button><button class="btn sec" id="bCapMulti">📷📷 Chụp 4 góc</button><button class="btn sec" id="bCapSeq">🎞 Chụp dãy frame quanh lỗi</button><button class="btn sec" id="bCapAnn">⭕ Đánh dấu khớp lỗi</button><button class="btn sec" id="bCapCmp">🔍 So sánh trước/sau</button><button class="btn sec" id="bCapGrid">▦ Xuất lưới ảnh</button><label style="font-size:12px"><input type="checkbox" id="capOverlay"> Kèm xương overlay</label></div><div class="note mono" id="capErrInfo">Chưa chọn lỗi test — bấm 1 hàng WARN/FAIL trong bảng kiểm thử rồi chụp, hoặc chụp luôn ở frame hiện tại (nhãn sẽ ghi rõ). Lịch sử chụp chỉ trong phiên làm việc — tải lại trang là mất.</div>`;
+  const capGalEl = $('capGal'); if (capGalEl && capGalEl.parentNode) capGalEl.parentNode.insertBefore(capExt, capGalEl);
+  const capOv = () => $('capOverlay') && $('capOverlay').checked;
+  const errJoint = () => (lastTestRow && lastTestRow.joint) || (S.target && U.sel != null ? S.target.nodes[U.sel].name : null);
+  const errFrame = () => S.anim ? A.frameK() : 0;
+  function showCompare(aId, bId) { const r = CAP.compareSlider(aId, bId); if (!r) { status('Cần ít nhất 2 ảnh trong lịch sử chụp để so sánh.'); return null; }
+    status('Đang so sánh 2 ảnh — kéo thanh trượt dưới ảnh để đổi vạch chia.'); return r; }
+  $('bCapErr').onclick = () => { if (!TI()) return status('Chưa có rig để chụp.');
+    try { const s = CAP.captureAtError(TI(), S.anim, null, errJoint(), { currentFrame: errFrame(), overlays: capOv() });
+      renderShot(s); CAP.dl(s.url, shotFile(s.label)); log('Chụp ở tư thế lỗi: ' + s.label); status('Đã chụp ở tư thế lỗi (frame ' + s.k + (s.frameKnown ? '' : ' — frame hiện tại, hàng test không ghi frame') + ').'); }
+    catch (e) { log('Chụp ở tư thế lỗi thất bại: ' + e.message); status('Chụp lỗi: ' + e.message); } };
+  $('bCapMulti').onclick = () => { if (!TI()) return status('Chưa có rig để chụp.');
+    try { const list = CAP.captureMultiAngle(TI(), S.anim, errFrame(), { overlays: capOv(), joint: errJoint() });
+      list.forEach(renderShot); log('Chụp 4 góc: ' + list.map(s => s.label).join(' | ')); status('Đã chụp 4 góc (trước/sau/nghiêng trái/trên) — xem trong lịch sử chụp.'); }
+    catch (e) { log('Chụp 4 góc thất bại: ' + e.message); status('Chụp lỗi: ' + e.message); } };
+  $('bCapSeq').onclick = () => { if (!TI()) return status('Chưa có rig để chụp.');
+    try { const r = CAP.captureSequence(TI(), S.anim, errFrame(), 5, { overlays: capOv(), joint: errJoint() });
+      r.shots.forEach(renderShot); renderShot(r.sheetShot); log('Chụp dãy frame: ' + r.frames.join(', ')); status(`Đã chụp dãy ${r.frames.length} frame quanh frame ${r.frames[Math.floor(r.frames.length / 2)]} + 1 bảng sheet.`); }
+    catch (e) { log('Chụp dãy frame thất bại: ' + e.message); status('Chụp lỗi: ' + e.message); } };
+  $('bCapAnn').onclick = async () => { /* khoanh lên ảnh đơn frame gần nhất còn lưu camera (có s.it) — KHÔNG khoanh lên bảng sheet/lưới (ảnh ghép nhiều ô, chiếu 1 frame lên đó là sai vị trí) */
+    const last = [...CAP.shots].reverse().find(s => s.it); if (!last) return status('Chưa có ảnh đơn frame nào để đánh dấu — chụp 1 ảnh trước (bảng sheet/lưới không khoanh được).');
+    const j = errJoint() || last.joint; if (!j) return status('Chưa rõ khớp lỗi: bấm 1 hàng lỗi trong bảng test, hoặc chọn 1 xương trước.');
+    try { const r = await CAP.annotateShot(last.id, j);
+      if (!r.ok) { status('Không đánh dấu được: ' + r.reason); log('Đánh dấu khớp lỗi: ' + r.reason); return; }
+      updateShotFigure(last.id); log(`Đã khoanh khớp ${j} trên ảnh #${last.id} (chiếu lại đúng camera lúc chụp).`); status('Đã khoanh khớp ' + j + ' lên ảnh mới nhất.'); }
+    catch (e) { log('Đánh dấu khớp lỗi thất bại: ' + e.message); status('Đánh dấu lỗi: ' + e.message); } };
+  $('bCapCmp').onclick = () => { const ss = CAP.shots; if (ss.length < 2) return status('Cần ít nhất 2 ảnh trong lịch sử chụp để so sánh.');
+    showCompare(ss[ss.length - 2].id, ss[ss.length - 1].id); };
+  $('bCapGrid').onclick = async () => { if (!CAP.shots.length) return status('Chưa có ảnh nào để xuất lưới.');
+    try { const url = await CAP.exportGrid(CAP.shots.map(s => s.id));
+      if (!url) return; const label = `Lưới ${CAP.shots.length} ảnh chụp`; addShot(label, url); CAP.dl(url, shotFile(label)); status('Đã xuất lưới ' + CAP.shots.length + ' ảnh (đã thêm vào lịch sử + tải PNG).'); }
+    catch (e) { log('Xuất lưới ảnh thất bại: ' + e.message); status('Xuất lưới lỗi: ' + e.message); } };
   S.onTarget.push(() => { srcList(); X.cons = X.cons.filter(c => false); renderCons(); $('smartTbl').innerHTML = ''; });
   const init = () => { if (TS()) { srcList(); renderCons(); } else setTimeout(init, 250); }; init();
-  Object.assign(A, { X, lockFeet, scanSmart: scan, addShot, removeShot, clearShots });
+  Object.assign(A, { X, lockFeet, scanSmart: scan, addShot, removeShot, clearShots, renderShot, updateShotFigure, showCompare });
+  /* Đội W (v8): Object.assign sẽ ĐÁNH GIÁ getter 1 lần rồi gán giá trị (null lúc
+     nạp) — nên lastTestRow phải gắn bằng defineProperty mới đọc được giá trị mới. */
+  Object.defineProperty(A, 'lastTestRow', { get() { return lastTestRow; }, configurable: true });
 })();

@@ -691,6 +691,7 @@ const RIGVIEW = (() => {
     presetKinds, presetPreview, presetCommit, presetCancel, setDropGhost, get presetGhost() { return presetGhost; },
     savePreset, listPresets, loadPreset, exportPreset, importPreset,
     undo, redo, jumpTo, history, resetHistory, setHistHook, openRename, openRenameAt, measure, fmtMeasure, selfCheck,
+    op, /* v8 đội Armature: export op để UI khác bọc thao tác hàng loạt chung 1 stack hoàn tác (trước đây chỉ dùng nội bộ) */
     setSub(s) { tool.sub = s; tool.first = null; return hintText(); },
     get sub() { return tool.sub; } };
   return api;

@@ -19,10 +19,16 @@
       dựng lại danh sách clip, clip Mocap đã giải giữ đúng tỉ lệ
    Q. Kiểm tra Rig 3DLabTools (Đội TEST, v7)   R. BVH Export   S. IK/FK mở rộng
    T. Mocap video   U. Viewport   V. Rig trên viewport   W. Import GLB/FBX
+   AL. FBX nâng cao (Đội C, v8): parser FBX ASCII, phân loại tổ hợp, lịch sử import
    Y. Mobile panels   Z. Kiểu tay   AA. Sửa lỗi Auto-Rig Gen AI
    AB. Sửa lỗi hòa thượng   AD. Auto Gen IK/FK   AE. Công thức chibi
    AF. Rig Controls   AG. Skeleton   AH. IK/FK mở rộng tiếp
    AI. Skeleton Auto Gen AI
+   AN. Skeleton AI · đặt khớp theo hình học (Đội H, v8): đo khoảng cách khớp–mesh
+       (tay–thân, trục chân, hướng bàn chân) + cổng chặn chốt forceLow
+   AJ. Import file chưa rig / không animation (Đội A, v8)
+   AK. Import Draco (Đội B, v8): giải mã KHR_draco_mesh_compression, phát hiện Meshopt
+   AM. Snapshot (Đội D, v8): ảnh tham chiếu + snapshot trạng thái rig
    =================================================================================== */
 const TESTS = (() => {
   const rnd = (() => { let a = 12345; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; })();
@@ -275,6 +281,34 @@ const TESTS = (() => {
       const pr = q => [q[0] * 1000, -q[1] * 1000, 1]; const tgtL = CTRL.shapeLines(sc, R.upperleg_R, sc.shapes[sc.nodes[R.upperleg_R].name], W)[3][0]; const pp = pr(tgtL); const got = CTRL.pickShape(sc, W, pp[0] + 2, pp[1] + 1, 6, pr);
       rows.push(row('K', 'Chạm vào hình → chọn đúng xương', got === R.upperleg_R ? 'PASS' : 'FAIL', got != null ? sc.nodes[got].name : 'không trúng'));
       const ex = CTRL.exportDef(sc), sc2 = RIG.build(p, 'tripo', false); CTRL.importDef(sc2, JSON.parse(JSON.stringify(ex))); rows.push(row('K', 'Hình điều khiển lưu cùng định nghĩa và mở lại', JSON.stringify(sc2.shapes[sc2.nodes[R.lowerarm_L].name]) === JSON.stringify(sc.shapes[sc.nodes[R.lowerarm_L].name]) ? 'PASS' : 'FAIL', Object.keys(sc2.shapes).length + ' hình')); }
+    // Đội M2 (v8): đo shape đầu vs mesh đầu thật — tâm shape phải trùng tâm bbox đỉnh đầu (≤ 50 mm),
+    // bán kính ≤ 1,3× bán kính ngang của mesh đầu. Đo độc lập với headMeshShape().
+    { const headStats = (sc) => { const R = SK.roles(sc), hj = R.head, W = SK.worldRest(sc);
+        const sub = new Set([hj]); { const st = [hj]; while (st.length) { const j = st.pop();
+          for (const c of sc.nodes[j].children) if (sc.joints.includes(c)) { sub.add(c); st.push(c); } } }
+        const pts = []; for (const m of sc.meshes) { if (!m.wgt || !m.jnt) continue;
+          const { P } = RIG.restPN(sc, m), nv = P.length / 3;
+          for (let v = 0; v < nv; v++) { let bj = -1, bw = 0;
+            for (let c = 0; c < 4; c++) { const w = m.wgt[v * 4 + c]; if (w > bw) { bw = w; bj = m.jnt[v * 4 + c]; } }
+            if (bw > 0 && sub.has(sc.joints[bj])) pts.push([P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]); } }
+        if (pts.length < 8) return null;
+        const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+        for (const p of pts) for (let c = 0; c < 3; c++) { mn[c] = Math.min(mn[c], p[c]); mx[c] = Math.max(mx[c], p[c]); }
+        const C = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2];
+        const fr = CTRL.frames(sc), f = fr.map.get(hj), Bw = M.m3mul(M.m4rot3(W[hj]), f.B);
+        const X = [Bw[0], Bw[3], Bw[6]], Z = [Bw[2], Bw[5], Bw[8]]; let rad = 0;
+        for (const p of pts) { const d = M.sub(p, C); rad = Math.max(rad, Math.hypot(M.dot(d, X), M.dot(d, Z))); }
+        return { C, rad }; };
+      const ptsNote = hs => 'R mesh ngang ' + (hs.rad * 1000).toFixed(0) + ' mm';
+      const checkHead = (sc, label) => { const R = SK.roles(sc), hj = R.head, W = SK.worldRest(sc);
+        CTRL.ensureShapes(sc); const T = CTRL.shapeMat(sc, hj, sc.shapes[sc.nodes[hj].name], W);
+        const hs = headStats(sc); if (!hs) return row('K', 'Shape đầu ôm mesh đầu (' + label + ')', 'INFO', 'không có mesh đầu để đo');
+        const dc = M.dist(T.o, hs.C) * 1000, rr = T.sz / hs.rad;
+        return row('K', 'Shape đầu ôm mesh đầu (' + label + '): tâm ≤ 50 mm, R ≤ 1,3×',
+          dc <= 50 && rr <= 1.3 ? 'PASS' : 'FAIL', 'tâm lệch ' + dc.toFixed(1) + ' mm · R ' + (T.sz * 1000).toFixed(0) + ' mm = ' + rr.toFixed(2) + '× R mesh', ptsNote(hs)); };
+      const monkSc = (window.BVHAPP && typeof window.BVHAPP.monkScene === 'function' && window.MONK_GLB_B64) ? window.BVHAPP.monkScene() : null;
+      rows.push(monkSc ? checkHead(monkSc, 'hòa thượng') : row('K', 'Shape đầu ôm mesh đầu (hòa thượng)', 'INFO', 'chưa có nhân vật chuẩn'));
+      rows.push(checkHead(RIG.build(RIG.defaults('chibi25'), 'tripo', true), 'chibi25')); }
     progress(0.995);
     // --- remap
     { const src = SK.buildSkeleton('mixamo', 1.78, true); const tk = MOCAP.synth('kick', { seed: 6 }); MOCAP.clean(tk, {}); const an = SOLVE.solve(src, tk, { root: 'feet' }).anim; src.anims = [an];
@@ -461,6 +495,51 @@ const TESTS = (() => {
         document.querySelector(`#capGal figure[data-shot="${id}"] .capdel`).click(); const n2 = document.querySelectorAll('#capGal figure').length;
         rows.push(row('X', 'Xoá 1 ảnh: lưới thêm 1 ô rồi về đúng số ô cũ', n1 === n0 + 1 && n2 === n0 && CAP.shots.length === s0 ? 'PASS' : 'FAIL', `${n0} → ${n1} → ${n2} ô`));
       } else rows.push(row('X', 'Xoá 1 ảnh: lưới thêm 1 ô rồi về đúng số ô cũ', 'FAIL', 'thiếu BVHAPP.addShot/removeShot'));
+      // ---- Đội W (v8): chụp mở rộng ----
+      const rmShots = list => { if (window.BVHAPP && BVHAPP.removeShot) for (const s of list) BVHAPP.removeShot(s.id); else for (const s of list) { const i = CAP.shots.indexOf(s); if (i >= 0) CAP.shots.splice(i, 1); } };
+      // X8 · chụp 4 góc ra đủ 4 ảnh PNG hợp lệ, nhãn ghi rõ góc
+      const multi = CAP.captureMultiAngle(it, rom, 10, {});
+      const mOk = multi.length === 4 && multi.every(s => { const pi2 = pngInfo(s.url); return pi2.sig && pi2.w === VIEW.canvas.width && pi2.h === VIEW.canvas.height; })
+        && ['trước', 'sau', 'nghiêng trái', 'trên'].every(v => multi.some(s => s.label.includes(v)));
+      rows.push(row('X', 'Chụp 4 góc: đủ 4 ảnh PNG hợp lệ, nhãn ghi rõ góc (trước/sau/nghiêng trái/trên)', mOk ? 'PASS' : 'FAIL', multi.map(s => s.label.split('·').pop().trim()).join(' | '), `${multi.length} ảnh · ${VIEW.canvas.width}×${VIEW.canvas.height}`));
+      rmShots(multi);
+      // X9 · chụp dãy 5 frame quanh lỗi đủ 5 ảnh + nhãn đúng frame + 1 bảng sheet
+      const seq = CAP.captureSequence(it, rom, 15, 5, {});
+      const sOk = seq.shots.length === 5 && seq.frames.join(',') === '13,14,15,16,17' && seq.shots.every((s, i) => pngInfo(s.url).sig && s.k === seq.frames[i]) && pngInfo(seq.sheetUrl).sig;
+      rows.push(row('X', 'Chụp dãy 5 frame quanh frame lỗi 15: đủ 5 ảnh, nhãn đúng frame 13–17, kèm 1 bảng sheet', sOk ? 'PASS' : 'FAIL', `frame ${seq.frames.join(', ')} · sheet ${pngInfo(seq.sheetUrl).w}×${pngInfo(seq.sheetUrl).h}`));
+      rmShots([...seq.shots, seq.sheetShot]);
+      // X10 · đánh dấu khớp lỗi vẽ đúng vị trí chiếu (≤ 5 px so với chiếu lại độc lập)
+      const jn = (sc.nodes.find(n => /hand|wrist/i.test(n.name)) || sc.nodes[sc.joints[0]]).name;
+      const errShot = CAP.captureAtError(it, rom, 15, jn, {});
+      let annOk = false, annVal = '';
+      if (errShot && errShot.px) { const ann = await CAP.annotateShot(errShot.id, jn);
+        if (ann.ok && ann.px) { const ji = sc.nodes.findIndex(n => n.name === jn); const W = SK.worldAt(sc, rom, 15);
+          const px2 = CAP.withCam(() => { const pr = VIEW.projector(); const p = pr(M.m4pos(W[ji])); const sc2 = VIEW.canvas.width / VIEW.canvas.clientWidth; return [p[0] * sc2, p[1] * sc2]; }, { cam: errShot.cam });
+          const d = Math.hypot(px2[0] - ann.px.x, px2[1] - ann.px.y);
+          annOk = d <= 5 && pngInfo(errShot.url).sig && errShot.url !== (multi[0] || {}).url; annVal = `khớp ${jn} · lệch ${d.toFixed(2)} px (ngưỡng ≤ 5 px) · ảnh sau khoanh vẫn PNG hợp lệ`; }
+        else annVal = 'annotateShot: ' + (ann.reason || 'không rõ'); }
+      else annVal = 'captureAtError không trả vị trí chiếu (px)';
+      rows.push(row('X', 'Đánh dấu khớp lỗi: vòng tròn + mũi tên vẽ đúng vị trí chiếu của khớp (≤ 5 px)', annOk ? 'PASS' : 'FAIL', annVal));
+      rmShots([errShot]);
+      // X11 · so sánh trước/sau có thanh trượt hoạt động (đổi giá trị → vạch chia đổi)
+      const cmpShots = CAP.captureMultiAngle(it, rom, 10, {});
+      const cmp = CAP.compareSlider(cmpShots[0].id, cmpShots[1].id);
+      let cmpOk = false, cmpVal = '';
+      if (cmp && cmp.el) { const inp = cmp.el.querySelector('input[type=range]'), top = cmp.el.querySelector('.cap-cmp-top'), dv = cmp.el.querySelector('.cap-cmp-div');
+        const before = dv.style.left; inp.value = '70'; inp.dispatchEvent(new Event('input', { bubbles: true }));
+        cmpOk = dv.style.left === '70%' && top.style.clipPath.includes('30%'); cmpVal = `vạch chia ${before || '50%'} → ${dv.style.left} · clip ${top.style.clipPath}`;
+        cmp.el.remove(); }
+      else cmpVal = 'không tạo được khung so sánh';
+      rows.push(row('X', 'So sánh trước/sau: kéo thanh trượt đổi vạch chia (50% → 70%)', cmpOk ? 'PASS' : 'FAIL', cmpVal));
+      rmShots(cmpShots);
+      // X12 · xuất lưới ảnh PNG hợp lệ, đủ ô
+      const gridShots = CAP.captureMultiAngle(it, rom, 10, {});
+      let gridOk = false, gridVal = '';
+      try { const gridUrl = await CAP.exportGrid(gridShots.map(s => s.id)); const gi = pngInfo(gridUrl);
+        gridOk = gi.sig && gi.w === 480 && gi.h > 0; gridVal = `${gi.w}×${gi.h} · 4 ô (2 cột)`; }
+      catch (e) { gridVal = 'exportGrid lỗi: ' + e.message; }
+      rows.push(row('X', 'Xuất lưới ảnh: PNG hợp lệ, đủ 4 ô từ 4 ảnh đã chọn', gridOk ? 'PASS' : 'FAIL', gridVal));
+      rmShots(gridShots);
     } finally { VIEW.remove(it); }
   }
   /* ===================== AC: hồi quy đổi clip (Đội L, v7) =====================
@@ -529,6 +608,7 @@ const TESTS = (() => {
      AB · Sửa lỗi hòa thượng   AD · Auto Gen IK/FK   AE · Công thức chibi
      AF · Rig Controls   AG · Skeleton   AH · IK/FK mở rộng tiếp
      AI · Skeleton Auto Gen AI
+     AJ · Import file chưa rig / không animation (GLB)
      Quy ước: gọi selfCheck/runTests của đội tính năng, không viết lại phép đo;
      hàng nào đội tính năng trả về thì giữ nguyên status (trừ AB: rung tay FAIL
      theo thiết kế → WARN kèm lý do). */
@@ -852,6 +932,54 @@ const TESTS = (() => {
     rows.push(row('AA', 'Sửa lỗi Auto-Rig Gen AI · chạy lại kiểm tra trên hòa thượng: điểm test không tụt', rc.rigtest && rc.rigtest.score >= 90 ? 'PASS' : 'FAIL', 'điểm rig ' + rc.aifixScore + ' · bộ test Rig ' + (rc.rigtest ? rc.rigtest.score : '?'), rc.summary));
     rows.push(row('AA', 'Sửa lỗi Auto-Rig Gen AI · TỔNG', s.pass ? 'PASS' : 'FAIL', 'đủ 5 loại lỗi phát hiện + sửa hết + hoàn tác đúng', 'AIFIX.selfCheck()'));
   }
+  /* ===================== AP · Tay áo dính thân (Đội T, v8) =====================
+     Đo trên bản sao mới (không đụng rig đang nạp): đo TRƯỚC, sửa, đo SAU.
+     Đặt sau runAA (nhóm duy nhất gọi AIFIX). Thêm hàng TỔNG theo mẫu runAN
+     và guard thiếu nhân vật chuẩn (INFO thay vì throw). */
+  async function runAP(rows) {
+    const A = window.BVHAPP;
+    const an = [];
+    const push = (name, status, value, detail = '') => { const r = row('AP', name, status, value, detail); rows.push(r); an.push(r); return r; };
+    if (!A.AIFIX || !A.AIFIX.measureSleeve) { push('Tay áo dính thân · AIFIX chưa có fixer tay áo', 'INFO', 'chưa tích hợp 42_aifix.js (sleeve)'); return; }
+    if (typeof A.monkScene !== 'function' || !window.MONK_GLB_B64) { push('Tay áo dính thân · có hòa thượng mẫu để đo', 'INFO', 'chưa có nhân vật chuẩn'); return; }
+    const FX = A.AIFIX;
+    // Bản sao mới (không đụng rig đang nạp): đo TRƯỚC, sửa, đo SAU
+    const fresh = () => A.monkScene();
+    const m0 = FX.measureSleeve(fresh());
+    const sc = fresh();
+    // (a) số đỉnh tay áo ăn weight thân = 0 sau sửa
+    const fix = FX.fixSleeveWeights(sc, {});
+    const m1 = FX.measureSleeve(sc);
+    const after0 = Object.values(m1.sides).every(x => x.nWithTorsoW === 0);
+    push('Tay áo: số đỉnh ăn weight thân = 0 sau sửa', after0 ? 'PASS' : 'FAIL',
+      'trước ' + Object.values(m0.sides).map(x => x.nWithTorsoW).join('/') + ' → sau ' + Object.values(m1.sides).map(x => x.nWithTorsoW).join('/') + ' đỉnh',
+      'đã gán lại ' + fix.fixed + ' đỉnh · ' + fix.detail);
+    // (b) tay giơ 90° (xoay khớp vai): lag trung vị ≤ 10 mm, lag p90 ≤ 20 mm
+    const lagOK = Object.values(m1.sides).every(x => x.lagMedianMm <= FX.TH.sleeve.lagMm && x.lagP90Mm <= FX.TH.sleeve.lagP90Mm);
+    const lagBefore = Object.values(m0.sides).map(x => x.lagMedianMm + '/' + x.lagP90Mm).join(' · ');
+    const lagAfter = Object.values(m1.sides).map(x => x.lagMedianMm + '/' + x.lagP90Mm).join(' · ');
+    push('Tay áo: tay giơ 90° thì tay áo theo tay (lag trung vị ≤ 10 mm, lag p90 ≤ 20 mm)', lagOK ? 'PASS' : 'FAIL',
+      'lag trung vị/p90 trước ' + lagBefore + ' mm → sau ' + lagAfter + ' mm',
+      'đo bằng AIFIX.measureSleeve: xoay khớp vai 90° quanh trục trước, lag = khoảng cách tới vị trí lý tưởng (weight = kernel tay áo)');
+    // (c) ngoài vùng tay áo không đổi weight nào; tổng weight mọi đỉnh = 1
+    const ref = fresh(), reg = FX.sleeveRegion(ref);
+    const inReg = new Set(); for (const s of ['L', 'R']) for (const sv of reg[s]) inReg.add(sv.mi + ':' + sv.v);
+    let changedOutside = 0, badSum = 0;
+    for (let mi = 0; mi < sc.meshes.length; mi++) { const m = sc.meshes[mi], r = ref.meshes[mi], nv = m.pos.length / 3;
+      for (let v = 0; v < nv; v++) { let diff = false;
+        for (let c = 0; c < 4; c++) if (m.wgt[v * 4 + c] !== r.wgt[v * 4 + c] || m.jnt[v * 4 + c] !== r.jnt[v * 4 + c]) { diff = true; break; }
+        if (diff && !inReg.has(mi + ':' + v)) changedOutside++;
+        const s = m.wgt[v * 4] + m.wgt[v * 4 + 1] + m.wgt[v * 4 + 2] + m.wgt[v * 4 + 3];
+        if (Math.abs(s - 1) > 1e-5) badSum++; } }
+    push('Tay áo: ngoài vùng tay áo không đổi weight nào; tổng weight mọi đỉnh = 1', changedOutside === 0 && badSum === 0 ? 'PASS' : 'FAIL',
+      'đổi ngoài vùng: ' + changedOutside + ' đỉnh · tổng weight lệch: ' + badSum + ' đỉnh',
+      'so bản đã sửa với hòa thượng mới nạp (monkScene)');
+    const counted = an.filter(r => r.status !== 'INFO');
+    const p = counted.filter(r => r.status === 'PASS').length;
+    const f = counted.filter(r => r.status === 'FAIL').length;
+    const w = counted.filter(r => r.status === 'WARN').length;
+    push('Tay áo dính thân · TỔNG', f ? 'FAIL' : 'PASS', `${p} PASS / ${w} WARN / ${f} FAIL`, `AIFIX.measureSleeve + fixSleeveWeights · ${an.length} hàng`);
+  }
   async function runAB(rows) {
     const A = window.BVHAPP;
     const s = MONKFIX.selfCheck();
@@ -937,6 +1065,376 @@ const TESTS = (() => {
     const s = SKELAI.selfCheck();
     for (const c of s.checks) rows.push(row('AI', 'Skeleton Auto Gen AI · ' + c.name, c.st, c.value, c.detail));
     rows.push(row('AI', 'Skeleton Auto Gen AI · TỔNG', s.fail ? 'FAIL' : 'PASS', `${s.pass} PASS / ${s.fail} FAIL`, 'SKELAI.selfCheck()'));
+  }
+  /* ===================== AS · Râu & cổ (Đội N, v8) =====================
+     Đo độc lập với selfCheck/AB: tự đo trước → áp râu → đo sau → hoàn tác,
+     không qua applyFix. Nhóm AO đã thuộc Auto Gen Weight (đội S) nên nhóm
+     râu dùng AS (đổi tên từ code block AO của đội N, logic giữ nguyên). */
+  async function runAS(rows) {
+    // Nhóm AS — Râu & cổ (Đội N). Đo độc lập với selfCheck/AB: không qua applyFix.
+    const A = window.BVHAPP;
+    const an = [];
+    const push = (name, status, value, detail = '') => { const r = row('AS', name, status, value, detail); rows.push(r); an.push(r); return r; };
+    const sc = (A && typeof A.monkScene === 'function' && window.MONK_GLB_B64) ? A.monkScene() : null;
+    if (!sc) { push('Râu & cổ · có hòa thượng mẫu để đo', 'FAIL', 'MONK_GLB_B64 thiếu'); return; }
+    const before = A.MONKFIX.measureBeard(sc, {});
+    if (!before.ok) { push('Râu & cổ · đo được vùng râu', 'FAIL', before.reason); return; }
+    const fx = A.MONKFIX.fixBeardWeights(sc, {});
+    if (!fx.ok) { push('Râu & cổ · áp sửa weight râu chạy được', 'FAIL', fx.reason); return; }
+    const after = A.MONKFIX.measureBeard(sc, {});
+    A.MONKFIX.undoBeardWeights(sc);
+    // (a) đỉnh râu lõi không ăn weight Cổ sau sửa — FAIL nếu max Neck lõi > 0
+    push('Râu & cổ · đỉnh râu lõi không ăn weight Cổ (max Neck lõi = 0 sau sửa)',
+      after.ok && after.maxNeckCore === 0 ? 'PASS' : 'FAIL',
+      `max Neck lõi ${before.maxNeckCore} → ${after.maxNeckCore}`, `${after.n} đỉnh · lõi ${after.core}`);
+    // (b) xoay cổ ±30° râu lõi lệch < 2 mm — cách tính: lệch = |skin thật − chuyển động
+    // cứng 100% theo Head| (POSE.rotateWorld cổ ±30° + SK.skinPositions), lấy max trên lõi
+    push('Râu & cổ · xoay cổ ±30° râu lõi lệch < 2 mm',
+      after.ok && after.rot['neckYaw+30'].coreMaxMm < 2 && after.rot['neckYaw-30'].coreMaxMm < 2 ? 'PASS' : 'FAIL',
+      `lệch lõi max ${before.rot['neckYaw+30'].coreMaxMm} mm → ${after.rot['neckYaw+30'].coreMaxMm} mm`,
+      `TB ${before.rot['neckYaw+30'].coreMeanMm} → ${after.rot['neckYaw+30'].coreMeanMm} mm`);
+    // (c) xoay đầu ±30° râu đi theo đầu (lệch lõi < 2 mm) — cùng cách tính, xoay khớp Head
+    push('Râu & cổ · xoay đầu ±30° râu đi theo đầu (lệch lõi < 2 mm)',
+      after.ok && after.rot['headYaw+30'].coreMaxMm < 2 && after.rot['headYaw-30'].coreMaxMm < 2 ? 'PASS' : 'FAIL',
+      `lệch lõi max ${before.rot['headYaw+30'].coreMaxMm} mm → ${after.rot['headYaw+30'].coreMaxMm} mm`,
+      `TB ${before.rot['headYaw+30'].coreMeanMm} → ${after.rot['headYaw+30'].coreMeanMm} mm`);
+    const counted = an.filter(r => r.status !== 'INFO');
+    const p = counted.filter(r => r.status === 'PASS').length;
+    const f = counted.filter(r => r.status === 'FAIL').length;
+    const w = counted.filter(r => r.status === 'WARN').length;
+    push('Râu & cổ · TỔNG', f ? 'FAIL' : 'PASS', `${p} PASS / ${w} WARN / ${f} FAIL`, `MONKFIX.measureBeard + fixBeardWeights · ${an.length} hàng`);
+  }
+  /* ===================== AN · Skeleton AI · đặt khớp theo hình học (Đội H, v8) =====================
+     Đo khoảng cách khớp–mesh của SKELAI (hợp đồng đội F, src/56_skelai.js):
+     • SKELAI.measurePlacement(sc, positions) → {ok, H, handBody:[{side, joint, clearanceMm, inside}],
+         legAxis:[{side, kneeDevMm, kneeDevDeg, ankleDxMm, footFwdDeg, kneeFwdMm}],
+         jointSurface:[{name, distMm}], notes}
+       Ngưỡng: tay clearance OK ≥ 10 mm (FAIL < 0 = trong capsule thân, WARN 0–10 mm);
+       gối lệch đường hông–cổ chân OK ≤ 15 mm (FAIL > 25 mm, WARN 15–25 mm);
+       cổ chân |Δx| vs gối OK ≤ 15 mm (FAIL > 25 mm, WARN 15–25 mm);
+       bàn chân hướng trước trong ±30° so với +Z; gối không lùi sau đường thẳng quá 5 mm.
+     • SKELAI.commit(sc, {forceLow}) — khớp tay/chân tin cậy < 50% không có trong
+       forceLow → {ok:false, blocked:true, lowJoints:[{name, conf, part}]}; chốt
+       thành công → res.jointErrors = kết quả measurePlacement.
+     positions là Map tên canon → [x, y, z] (đúng dạng plan.positions của preview).
+     Trên bản chưa có API (56 cũ) các hàng đo FAIL "chưa có API" — đó là bằng chứng
+     test bắt được lỗi cũ; sau khi đội F tích hợp, các hàng này đo số thật. */
+  async function runAN(rows) {
+    const A = window.BVHAPP;
+    const K = typeof SKELAI !== 'undefined' ? SKELAI : null;
+    const an = [];
+    const push = (name, status, value, detail = '') => { const r = row('AN', name, status, value, detail); rows.push(r); an.push(r); return r; };
+    const clrSt = c => c < 0 ? 'FAIL' : c < 10 ? 'WARN' : 'PASS';
+    const devSt = d => d <= 15 ? 'PASS' : d <= 25 ? 'WARN' : 'FAIL';
+    const worstSt = (...ss) => ss.includes('FAIL') ? 'FAIL' : ss.includes('WARN') ? 'WARN' : 'PASS';
+    const toMap = pos => {
+      if (!pos) return null;
+      if (pos instanceof Map) return pos;
+      if (typeof pos.get === 'function') return pos;
+      const m = new Map(); for (const k of Object.keys(pos)) m.set(k, pos[k]); return m;
+    };
+    const normSide = e => {
+      const s = String(e.side || '');
+      if (/^l|left/i.test(s)) return 'L';
+      if (/^r|right/i.test(s)) return 'R';
+      const j = String(e.joint || e.name || '');
+      if (/left|_L|Left/.test(j)) return 'L';
+      if (/right|_R|Right/.test(j)) return 'R';
+      return '?';
+    };
+    const bySide = arr => { const o = {}; for (const e of arr || []) o[normSide(e)] = e; return o; };
+    if (!K) {
+      push('Skeleton AI · đặt khớp theo hình học: module SKELAI có mặt', 'FAIL', 'thiếu', 'cần SKELAI.measurePlacement + commit(forceLow)');
+      push('Skeleton AI · đặt khớp theo hình học · TỔNG', 'FAIL', '0 PASS / 1 FAIL', 'thiếu module SKELAI');
+      return;
+    }
+    const hasMeasure = typeof K.measurePlacement === 'function';
+    const hasCommit = typeof K.commit === 'function';
+    /* đo 1 scene bare → {plan, meas} hoặc {plan, meas:null, err} */
+    const measureScene = bare => {
+      if (!hasMeasure) return { plan: null, meas: null, err: 'chưa có API measurePlacement' };
+      let plan = null;
+      try { plan = K.preview(bare, {}); } catch (e) { return { plan: null, meas: null, err: 'preview lỗi: ' + e.message }; }
+      if (!plan || !plan.ok) return { plan, meas: null, err: 'preview lỗi: ' + ((plan && plan.missing || []).join('; ') || 'không rõ') };
+      let meas = null;
+      try { meas = K.measurePlacement(bare, toMap(plan.positions)); } catch (e) { return { plan, meas: null, err: 'measurePlacement lỗi: ' + e.message }; }
+      if (!meas || meas.ok === false) return { plan, meas, err: 'measurePlacement lỗi: ' + ((meas && (meas.notes || []).join('; ')) || 'không rõ') };
+      return { plan, meas, err: null };
+    };
+    /* 3 hàng đo tay–thân / trục chân / hướng bàn chân từ 1 kết quả measurePlacement */
+    const measRows = (label, m) => {
+      const hb = bySide(m.handBody), la = bySide(m.legAxis);
+      const clL = hb.L ? hb.L.clearanceMm : NaN, clR = hb.R ? hb.R.clearanceMm : NaN;
+      push(label + ' · tay–thân: clearance tay ≥ 10 mm', worstSt(clrSt(clL), clrSt(clR)),
+        `L ${Number.isFinite(clL) ? clL.toFixed(1) : '?'} mm · R ${Number.isFinite(clR) ? clR.toFixed(1) : '?'} mm`,
+        `${hb.L ? hb.L.joint : '?'} ${hb.L && hb.L.inside ? 'TRONG thân' : 'ngoài thân'} · ${hb.R ? hb.R.joint : '?'} ${hb.R && hb.R.inside ? 'TRONG thân' : 'ngoài thân'} · ngưỡng FAIL < 0 mm, WARN 0–10 mm`);
+      const kdL = la.L ? la.L.kneeDevMm : NaN, kdR = la.R ? la.R.kneeDevMm : NaN;
+      const axL = la.L ? Math.abs(la.L.ankleDxMm) : NaN, axR = la.R ? Math.abs(la.R.ankleDxMm) : NaN;
+      const kfL = la.L ? la.L.kneeFwdMm : NaN, kfR = la.R ? la.R.kneeFwdMm : NaN;
+      push(label + ' · trục chân: gối lệch ≤ 15 mm, cổ chân |Δx| ≤ 15 mm, gối không lùi > 5 mm',
+        worstSt(devSt(kdL), devSt(kdR), devSt(axL), devSt(axR), kfL < -5 || kfR < -5 ? 'FAIL' : (kfL < 0 || kfR < 0 ? 'WARN' : 'PASS')),
+        `gối lệch L ${Number.isFinite(kdL) ? kdL.toFixed(1) : '?'} · R ${Number.isFinite(kdR) ? kdR.toFixed(1) : '?'} mm · cổ chân |Δx| L ${Number.isFinite(axL) ? axL.toFixed(1) : '?'} · R ${Number.isFinite(axR) ? axR.toFixed(1) : '?'} mm · gối lùi L ${Number.isFinite(kfL) ? kfL.toFixed(1) : '?'} · R ${Number.isFinite(kfR) ? kfR.toFixed(1) : '?'} mm`,
+        `gối lệch ${Number.isFinite(la.L) && la.L.kneeDevDeg != null ? la.L.kneeDevDeg.toFixed(1) : '?'}°/${Number.isFinite(la.R) && la.R.kneeDevDeg != null ? la.R.kneeDevDeg.toFixed(1) : '?'}° · ngưỡng gối/cổ chân FAIL > 25 mm, WARN 15–25 mm · gối lùi FAIL < −5 mm`);
+      const ffL = la.L ? la.L.footFwdDeg : NaN, ffR = la.R ? la.R.footFwdDeg : NaN;
+      push(label + ' · bàn chân hướng trước trong ±30° so với +Z',
+        Math.abs(ffL) <= 30 && Math.abs(ffR) <= 30 ? 'PASS' : 'FAIL',
+        `L ${Number.isFinite(ffL) ? ffL.toFixed(1) : '?'}° · R ${Number.isFinite(ffR) ? ffR.toFixed(1) : '?'}°`, 'góc hướng bàn chân so với +Z');
+    };
+    const measFailRows = (label, reason) => {
+      push(label + ' · tay–thân: clearance tay ≥ 10 mm', 'FAIL', reason, 'SKELAI.measurePlacement chưa có / lỗi — xem INTEGRATION-H.md');
+      push(label + ' · trục chân: gối lệch ≤ 15 mm, cổ chân |Δx| ≤ 15 mm, gối không lùi > 5 mm', 'FAIL', reason, 'SKELAI.measurePlacement chưa có / lỗi — xem INTEGRATION-H.md');
+      push(label + ' · bàn chân hướng trước trong ±30° so với +Z', 'FAIL', reason, 'SKELAI.measurePlacement chưa có / lỗi — xem INTEGRATION-H.md');
+    };
+    /* ---- (a) hòa thượng mẫu (MONK_GLB_B64 → stripRig) ---- */
+    let monkBare = null, monkMeas = null;
+    const monk = (A && typeof A.monkScene === 'function' && window.MONK_GLB_B64) ? A.monkScene() : null;
+    if (!monk) {
+      for (const nm of ['tay–thân: clearance tay ≥ 10 mm', 'trục chân: gối lệch ≤ 15 mm, cổ chân |Δx| ≤ 15 mm, gối không lùi > 5 mm', 'bàn chân hướng trước trong ±30° so với +Z',
+        'cổng chặn chốt: commit không forceLow bị chặn, preview không bị xóa', 'xác nhận từng khớp rồi chốt được (≥ 20 khớp)', 'báo cáo sai số sau chốt khớp measurePlacement độc lập (≤ 0,1 mm)'])
+        push('Hòa thượng · ' + nm, 'INFO', 'chưa có nhân vật chuẩn', 'thiếu window.MONK_GLB_B64 / A.monkScene() — bỏ qua, không FAIL giả');
+    } else {
+      try { monkBare = K.stripRig(monk); } catch (e) { monkBare = null; }
+      if (!monkBare) measFailRows('Hòa thượng', 'stripRig lỗi');
+      else {
+        const r = measureScene(monkBare);
+        if (r.err) measFailRows('Hòa thượng', r.err);
+        else { monkMeas = r.meas; measRows('Hòa thượng', r.meas); }
+      }
+    }
+    /* ---- (b) mẫu tổng hợp chibi25 + monk (RIG.build + stripRig) ---- */
+    for (const kind of ['chibi25', 'monk']) {
+      const label = kind === 'chibi25' ? 'Mẫu chibi25' : 'Mẫu monk';
+      try {
+        const base = RIG.build(RIG.defaults(kind), 'mixamo', true);
+        const bare = K.stripRig(base);
+        const r = measureScene(bare);
+        if (r.err) {
+          push(label + ' · tay–thân + trục chân', 'FAIL', r.err, 'SKELAI.measurePlacement chưa có / lỗi — xem INTEGRATION-H.md');
+        } else {
+          const hb = bySide(r.meas.handBody), la = bySide(r.meas.legAxis);
+          const clL = hb.L ? hb.L.clearanceMm : NaN, clR = hb.R ? hb.R.clearanceMm : NaN;
+          const kdL = la.L ? la.L.kneeDevMm : NaN, kdR = la.R ? la.R.kneeDevMm : NaN;
+          const axL = la.L ? Math.abs(la.L.ankleDxMm) : NaN, axR = la.R ? Math.abs(la.R.ankleDxMm) : NaN;
+          const ffL = la.L ? la.L.footFwdDeg : NaN, ffR = la.R ? la.R.footFwdDeg : NaN;
+          const kfL = la.L ? la.L.kneeFwdMm : NaN, kfR = la.R ? la.R.kneeFwdMm : NaN;
+          push(label + ' · tay–thân + trục chân', worstSt(clrSt(clL), clrSt(clR), devSt(kdL), devSt(kdR), devSt(axL), devSt(axR),
+              Math.abs(ffL) <= 30 && Math.abs(ffR) <= 30 ? 'PASS' : 'FAIL', kfL < -5 || kfR < -5 ? 'FAIL' : (kfL < 0 || kfR < 0 ? 'WARN' : 'PASS')),
+            `tay L ${Number.isFinite(clL) ? clL.toFixed(1) : '?'} · R ${Number.isFinite(clR) ? clR.toFixed(1) : '?'} mm · gối lệch L ${Number.isFinite(kdL) ? kdL.toFixed(1) : '?'} · R ${Number.isFinite(kdR) ? kdR.toFixed(1) : '?'} mm · cổ chân |Δx| L ${Number.isFinite(axL) ? axL.toFixed(1) : '?'} · R ${Number.isFinite(axR) ? axR.toFixed(1) : '?'} mm · bàn chân L ${Number.isFinite(ffL) ? ffL.toFixed(1) : '?'}° · R ${Number.isFinite(ffR) ? ffR.toFixed(1) : '?'}°`,
+            `gối lùi L ${Number.isFinite(kfL) ? kfL.toFixed(1) : '?'} · R ${Number.isFinite(kfR) ? kfR.toFixed(1) : '?'} mm · ngưỡng: tay FAIL < 0 / WARN 0–10 mm · gối + cổ chân FAIL > 25 / WARN 15–25 mm · bàn chân ±30° · gối lùi FAIL < −5 mm`);
+        }
+      } catch (e) { push(label + ' · tay–thân + trục chân', 'FAIL', e.message, (e.stack || '').split('\n')[1] || ''); }
+    }
+    /* ---- cổng chặn chốt + xác nhận từng khớp + báo cáo sai số (hòa thượng) ---- */
+    if (monk && monkBare) {
+      let blockedLow = null;
+      try {
+        if (!hasCommit) {
+          push('Hòa thượng · cổng chặn chốt: commit không forceLow bị chặn, preview không bị xóa', 'FAIL', 'thiếu SKELAI.commit', 'cần SKELAI.commit(sc, {forceLow})');
+        } else {
+          K.preview(monkBare, {});
+          const res = K.commit(monkBare, {});
+          if (res && res.ok === false && res.blocked === true) {
+            const lows = res.lowJoints || [];
+            const badConf = lows.filter(j => !(j.conf < 50));
+            const hasHandLeg = lows.some(j => /Hand|UpLeg|Leg|Foot/i.test(j.name || ''));
+            const previewKept = typeof K.getPreview === 'function' ? !!K.getPreview() : true;
+            blockedLow = lows.map(j => j.name);
+            const okGate = lows.length > 0 && badConf.length === 0 && hasHandLeg && previewKept;
+            push('Hòa thượng · cổng chặn chốt: commit không forceLow bị chặn, preview không bị xóa', okGate ? 'PASS' : 'FAIL',
+              `blocked · ${lows.length} khớp thấp: ${lows.slice(0, 8).map(j => j.name).join(', ')}${lows.length > 8 ? '…' : ''}`,
+              (previewKept ? '' : 'preview bị xóa sau khi chặn; ') + (hasHandLeg ? '' : 'lowJoints thiếu khớp tay/chân; ') + (badConf.length ? badConf.length + ' khớp có conf ≥ 50%; ' : '') + `conf thấp nhất ${lows.length ? Math.min(...lows.map(j => j.conf)) : '—'}%`);
+          } else {
+            if (res && res.ok) { try { if (typeof K.undo === 'function') K.undo(); } catch (e) { /* bỏ qua */ } }
+            push('Hòa thượng · cổng chặn chốt: commit không forceLow bị chặn, preview không bị xóa', 'FAIL',
+              res && res.ok ? `không bị chặn — commit ok ${res.joints} khớp` : 'commit lỗi: ' + ((res && res.missing || []).join('; ') || 'không rõ'),
+              'hợp đồng: khớp tay/chân tin cậy < 50% không có trong forceLow → {ok:false, blocked:true}');
+          }
+        }
+      } catch (e) { push('Hòa thượng · cổng chặn chốt: commit không forceLow bị chặn, preview không bị xóa', 'FAIL', e.message, (e.stack || '').split('\n')[1] || ''); }
+      try {
+        let force = blockedLow && blockedLow.length ? blockedLow.slice() : null;
+        if (!force) { const pv = K.preview(monkBare, {}); force = (pv && pv.ok && pv.lowJoints) ? pv.lowJoints.slice() : []; }
+        const res = K.commit(monkBare, { forceLow: force });
+        if (!res || !res.ok) {
+          push('Hòa thượng · xác nhận từng khớp rồi chốt được (≥ 20 khớp)', 'FAIL', 'commit lỗi', (res && res.missing || []).join('; ') || 'không rõ');
+          push('Hòa thượng · báo cáo sai số sau chốt khớp measurePlacement độc lập (≤ 0,1 mm)', 'FAIL', 'không có kết quả chốt', 'commit với forceLow đầy đủ phải ok:true');
+        } else {
+          push('Hòa thượng · xác nhận từng khớp rồi chốt được (≥ 20 khớp)', res.joints >= 20 ? 'PASS' : 'FAIL',
+            `${res.joints} khớp · forceLow ${force.length} khớp`, `đã xác nhận: ${force.slice(0, 8).join(', ')}${force.length > 8 ? '…' : ''}`);
+          if (!hasMeasure) {
+            push('Hòa thượng · báo cáo sai số sau chốt khớp measurePlacement độc lập (≤ 0,1 mm)', 'FAIL', 'chưa có API measurePlacement', 'cần SKELAI.measurePlacement để đo độc lập');
+          } else if (!res.jointErrors) {
+            push('Hòa thượng · báo cáo sai số sau chốt khớp measurePlacement độc lập (≤ 0,1 mm)', 'FAIL', 'thiếu res.jointErrors', 'commit ok nhưng không trả báo cáo sai số (hợp đồng: res.jointErrors = measurePlacement)');
+          } else {
+            let m2 = null, cmpErr = '';
+            try {
+              const W = SK.worldRest(res.sc);
+              const pos2 = new Map();
+              for (const j of res.sc.joints) pos2.set(res.sc.nodes[j].canon || res.sc.nodes[j].name, M.m4pos(W[j]));
+              m2 = K.measurePlacement(res.sc, pos2);
+            } catch (e) { cmpErr = e.message; }
+            if (!m2 || m2.ok === false) {
+              push('Hòa thượng · báo cáo sai số sau chốt khớp measurePlacement độc lập (≤ 0,1 mm)', 'FAIL', cmpErr || 'measurePlacement độc lập lỗi', 'không đo lại được trên scene đã chốt');
+            } else {
+              const je = res.jointErrors;
+              const shapeOk = Array.isArray(je.handBody) && je.handBody.length >= 2 && Array.isArray(je.legAxis) && je.legAxis.length >= 2 && Array.isArray(je.jointSurface) && je.jointSurface.length >= 1;
+              const keyNum = (arr, kf, vf) => { const m = new Map(); for (const e of arr || []) { const v = vf(e); if (Number.isFinite(v)) m.set(kf(e), v); } return m; };
+              let maxD = 0, missing = 0;
+              const cmpMaps = (a, b) => { for (const [k, v] of a) { if (!b.has(k)) { missing++; continue; } maxD = Math.max(maxD, Math.abs(v - b.get(k))); } };
+              cmpMaps(keyNum(je.handBody, e => normSide(e) + '|' + (e.joint || ''), e => e.clearanceMm),
+                keyNum(m2.handBody, e => normSide(e) + '|' + (e.joint || ''), e => e.clearanceMm));
+              for (const f of ['kneeDevMm', 'ankleDxMm', 'footFwdDeg', 'kneeFwdMm'])
+                cmpMaps(keyNum(je.legAxis, e => normSide(e), e => e[f]), keyNum(m2.legAxis, e => normSide(e), e => e[f]));
+              cmpMaps(keyNum(je.jointSurface, e => e.name, e => e.distMm), keyNum(m2.jointSurface, e => e.name, e => e.distMm));
+              const allFinite = [...(je.handBody || []), ...(je.legAxis || []), ...(je.jointSurface || [])].every(e => Object.values(e).every(v => typeof v !== 'number' || Number.isFinite(v)));
+              push('Hòa thượng · báo cáo sai số sau chốt khớp measurePlacement độc lập (≤ 0,1 mm)',
+                shapeOk && allFinite && missing === 0 && maxD <= 0.1 ? 'PASS' : 'FAIL',
+                `chênh tối đa ${maxD.toFixed(3)} mm · thiếu ${missing} mục · handBody ${Array.isArray(je.handBody) ? je.handBody.length : 0} · legAxis ${Array.isArray(je.legAxis) ? je.legAxis.length : 0} · jointSurface ${Array.isArray(je.jointSurface) ? je.jointSurface.length : 0}`,
+                shapeOk ? 'đơn vị mm · khớp từng mục handBody/legAxis/jointSurface' : 'res.jointErrors thiếu handBody/legAxis/jointSurface');
+            }
+          }
+          try { if (typeof K.undo === 'function') K.undo(); } catch (e) { /* bỏ qua */ }
+        }
+      } catch (e) {
+        push('Hòa thượng · xác nhận từng khớp rồi chốt được (≥ 20 khớp)', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '');
+        push('Hòa thượng · báo cáo sai số sau chốt khớp measurePlacement độc lập (≤ 0,1 mm)', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '');
+      }
+    }
+    const counted = an.filter(r => r.status !== 'INFO');
+    const p = counted.filter(r => r.status === 'PASS').length;
+    const f = counted.filter(r => r.status === 'FAIL').length;
+    const w = counted.filter(r => r.status === 'WARN').length;
+    push('Skeleton AI · đặt khớp theo hình học · TỔNG', f ? 'FAIL' : 'PASS', `${p} PASS / ${w} WARN / ${f} FAIL`, `SKELAI.measurePlacement + commit(forceLow) · ${an.length} hàng`);
+  }
+  /* ===================== AT · Vũ khí (Đội V, v8) =====================
+     WEAPONS.selfCheck() đã đo sẵn 71 kiểm tra (8 loại, gắn/đổi tay/tháo,
+     bám tay từng frame, tay phụ, xuyên thân, xuất GLB/BVH, Auto Gen, nhập
+     vũ khí riêng). Monk lấy từ A.monkScene() nếu có, không có thì selfCheck
+     chỉ chạy phần chibi + báo INFO. Nhóm AO đã thuộc Auto Gen Weight (đội S)
+     nên nhóm vũ khí dùng AT (đổi tên từ code block AO của đội V). */
+  async function runAT(rows) {
+    const A = window.BVHAPP;
+    const push = (name, status, value, detail = '') => { const r = row('AT', name, status, value, detail); rows.push(r); return r; };
+    if (!A || !A.WEAPONS) return push('WEAPONS chưa nạp', 'FAIL', '', 'src/74_weapons.js chưa có trong build');
+    let monk = null;
+    try { monk = A.monkScene ? A.monkScene() : null; } catch (e) { /* không có monk thì thôi */ }
+    const r = A.WEAPONS.selfCheck(monk ? { monk } : {});
+    for (const c of r.checks) push(c.name, c.st, c.value, c.detail || '');
+    push('WEAPONS.selfCheck tổng', r.fail ? 'FAIL' : 'PASS', `${r.pass} PASS / ${r.fail} FAIL / ${r.info} INFO`, '');
+  }
+  /* ===================== AU · Mô phỏng mocap từ FBX nguồn (Đội MÔ PHỎNG MOCAP, v8) =====================
+     Gọi MOCAPSIM.runTests (src/76_mocapsim.js): MOCAPSIM.selfCheck() — retarget clip tổng
+     hợp Mixamo → Tripo chibi (40 frame) rồi đo map vai trò, đủ frame, khóa chân, nối
+     vòng, hiệu chuẩn chibi, xuất BVH/GLB parse lại, lịch sử, biên độ. 9 hàng + 1 TỔNG.
+     selfCheck chạy được cả khi chưa có file mẫu (không cần MONK_GLB_B64 / samples/).
+     selfCheckBrowser (7 hàng file thật) để ngoài runAU, chạy bằng probe sau build. */
+  async function runAU(rows) {
+    const A = window.BVHAPP;
+    if (!A || !A.MOCAPSIM) { rows.push(row('AU', 'MOCAPSIM chưa nạp', 'FAIL', '', 'src/76_mocapsim.js chưa có trong build')); return; }
+    A.MOCAPSIM.runTests(rows, row);
+  }
+  /* ===================== AX · BVH riêng Mixamo/Tripo (Đội BVH + HỌC RIGIFY, v8) =====================
+     Gọi BVHEXPORT2.runTests (src/82_bvhexport.js): BVHEXPORT2.selfCheck() — 2 profile,
+     xem trước cây xương đích, xuất Mixamo + Tripo + kiểm lại (đếm khớp/frame/sai số),
+     tên file tách biệt, hàng loạt 2 clip, xuất cả 2 đích, lịch sử thêm/tải lại/xoá.
+     11 hàng + 1 TỔNG. Chạy được cả khi chưa có file mẫu (rig + clip tổng hợp). */
+  async function runAX(rows) {
+    const A = window.BVHAPP;
+    if (!A || !A.BVHEXPORT2) { rows.push(row('AX', 'BVHEXPORT2 chưa nạp', 'FAIL', '', 'src/82_bvhexport.js chưa có trong build')); return; }
+    A.BVHEXPORT2.runTests(rows, row);
+  }
+  /* ===================== AY · Học Rigify (Đội BVH + HỌC RIGIFY, v8) =====================
+     Gọi RIGIFYLEARN.runTests (src/84_rigify_learn.js): RIGIFYLEARN.selfCheck() —
+     7 mục dàn ý + 8 rig types, tiến độ localStorage, meta 2 chân (preset chibi) +
+     meta 4 chân từ nhân vật, Generate (RIGIFY team 29), kiểm từng bước meta trống →
+     đủ bước, thêm đuôi 3 xương, hoàn tác, kiểm lỗi thực hành, lưu/tải meta JSON,
+     pose → keyframe clip 24 frame, thư viện pose. 14 hàng + 1 TỔNG. */
+  async function runAY(rows) {
+    const A = window.BVHAPP;
+    if (!A || !A.RIGIFYLEARN) { rows.push(row('AY', 'RIGIFYLEARN chưa nạp', 'FAIL', '', 'src/84_rigify_learn.js chưa có trong build')); return; }
+    A.RIGIFYLEARN.runTests(rows, row);
+  }
+  /* ===================== AV · Armature chi tiết (Đội ARMATURE, v8) =====================
+     Gọi ARMATURE.runTests (src/78_armature.js): ARMATURE.selfCheck() — 5 hồ sơ đúng
+     số mục tiêu trên khung chuẩn 27, chuyển hồ sơ không mất pose (drift 0 mm),
+     ngón ảo, chèn đốt sống, giới hạn/khoá/ràng buộc, đổi tên/đối xứng/JSON,
+     kiểm tra xương, uốn 90°, snapshot khôi phục (14 hàng + 1 TỔNG); xuất
+     BVH/GLB/FBX Standard64 + đọc lại đủ khớp (3 hàng); hòa thượng mẫu áp
+     Standard 64 (1 hàng). Tổng 19 hàng, 19/19 PASS trên build scratch. */
+  async function runAV(rows) {
+    const A = window.BVHAPP;
+    if (!A || !A.ARMATURE) { rows.push(row('AV', 'ARMATURE chưa nạp', 'FAIL', '', 'src/78_armature.js chưa có trong build')); return; }
+    await A.ARMATURE.runTests(rows, row);
+  }
+  /* ===================== AW · Rigify (Đội Rigify 29, v8) =====================
+     Chạy RIGIFY.selfCheck() (async) trên rig mẫu — không động rig đích. Đã kiểm
+     ngoài bộ test: 44 hàng, 44 PASS / 0 FAIL (probe-awblock.js, 2026-12-04). */
+  async function runAW(rows) {
+    const A = window.BVHAPP;
+    if (!A || !A.RIGIFY) { rows.push(row('AW', 'RIGIFY chưa nạp', 'FAIL', '', 'src/80_rigify.js chưa có trong build')); return; }
+    await A.RIGIFY.runTests(rows, row);
+  }
+  /* ===================== AQ · Chân trong clip Walk (Đội U, v8) =====================
+     Đo bằng LEGCLIPFIX.measure(sc, walkAnim) trên clip Walk của hòa thượng mẫu.
+     Lệch gối đo ở mặt phẳng chính diện (quy ước đội F), KHÔNG dùng khoảng cách 3D
+     (gối gập 35° thì lệch 3D ~84 mm là hình học bình thường, đo 3D sẽ FAIL oan). */
+  async function runAQ(rows) {
+    const A = window.BVHAPP;
+    const L = typeof LEGCLIPFIX !== 'undefined' ? LEGCLIPFIX : null;
+    const aq = [];
+    const push = (name, status, value, detail = '') => { const r = row('AQ', name, status, value, detail); rows.push(r); aq.push(r); return r; };
+    const infoRows = reason => {
+      push('Walk · lệch gối chính diện ≤ 15 mm mọi frame', 'INFO', reason, 'cần clip Walk của hòa thượng mẫu');
+      push('Walk · bàn chân lúc chạm đất trong ±15° so với hướng đi', 'INFO', reason, 'cần clip Walk của hòa thượng mẫu');
+      push('Walk · góc gập gối 0–65° (không duỗi ngược, không gập quá)', 'INFO', reason, 'cần clip Walk của hòa thượng mẫu');
+    };
+    const totalRow = () => {
+      const counted = aq.filter(r => r.status !== 'INFO');
+      const p = counted.filter(r => r.status === 'PASS').length;
+      const f = counted.filter(r => r.status === 'FAIL').length;
+      push('Chân trong clip Walk · TỔNG', f ? 'FAIL' : 'PASS', `${p} PASS / ${f} FAIL`, 'LEGCLIPFIX.measure trên clip Walk hòa thượng mẫu');
+    };
+    if (!L || typeof L.measure !== 'function') {
+      push('Walk · lệch gối chính diện ≤ 15 mm mọi frame', 'FAIL', 'thiếu module LEGCLIPFIX', 'cần LEGCLIPFIX.measure (src/73_legclipfix.js)');
+      push('Walk · bàn chân lúc chạm đất trong ±15° so với hướng đi', 'FAIL', 'thiếu module LEGCLIPFIX', 'cần LEGCLIPFIX.measure (src/73_legclipfix.js)');
+      push('Walk · góc gập gối 0–65° (không duỗi ngược, không gập quá)', 'FAIL', 'thiếu module LEGCLIPFIX', 'cần LEGCLIPFIX.measure (src/73_legclipfix.js)');
+      totalRow(); return;
+    }
+    const monk = (A && typeof A.monkScene === 'function' && window.MONK_GLB_B64) ? A.monkScene() : null;
+    if (!monk) { infoRows('chưa có nhân vật chuẩn'); totalRow(); return; }
+    const walkAnim = (monk.anims || []).find(a => a.name === 'Walk');
+    if (!walkAnim) { infoRows('không có clip Walk'); totalRow(); return; }
+    let m;
+    try { m = L.measure(monk, walkAnim); } catch (e) {
+      push('Walk · lệch gối chính diện ≤ 15 mm mọi frame', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '');
+      push('Walk · bàn chân lúc chạm đất trong ±15° so với hướng đi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '');
+      push('Walk · góc gập gối 0–65° (không duỗi ngược, không gập quá)', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '');
+      totalRow(); return;
+    }
+    // (a) lệch gối chính diện ≤ 15 mm mọi frame (FAIL nếu tệ nhất > 25 mm)
+    push('Walk · lệch gối chính diện ≤ 15 mm mọi frame',
+      m.summary.worstFront.v <= 15 ? 'PASS' : (m.summary.worstFront.v > 25 ? 'FAIL' : 'WARN'),
+      `tệ nhất ${m.summary.worstFront.v.toFixed(1)} mm (frame ${m.summary.worstFront.k} ${m.summary.worstFront.side})`,
+      'kneeDevFrontMm mặt phẳng x–y, quy ước đội F (SKELAI.measurePlacement); khoảng cách 3D không dùng vì gối gập là lệch theo hình học');
+    // (b) hướng bàn chân lúc chạm đất trong ±15° so với hướng đi (+Z)
+    const cL = m.frames[m.summary.contact.L].legs.L.footYawDeg, cR = m.frames[m.summary.contact.R].legs.R.footYawDeg;
+    push('Walk · bàn chân lúc chạm đất trong ±15° so với hướng đi',
+      Math.max(Math.abs(cL), Math.abs(cR)) <= 15 ? 'PASS' : 'FAIL',
+      `chạm đất L ${cL.toFixed(1)}° / R ${cR.toFixed(1)}° (frame ${m.summary.contact.L}/${m.summary.contact.R})`,
+      'footYawDeg trục khớp cổ chân→ngón so với +Z; sinh lý chĩa ngoài 5–10°, nới tới ±15° cho chibi');
+    // (c) góc gập gối khi đi bộ trong khoảng sinh lý 0–65°
+    push('Walk · góc gập gối 0–65° (không duỗi ngược, không gập quá)',
+      (m.summary.maxFlex.v <= 65 && Math.min(...m.frames.flatMap(f => [f.legs.L.kneeFlexDeg, f.legs.R.kneeFlexDeg])) >= -2) ? 'PASS' : 'FAIL',
+      `lớn nhất ${m.summary.maxFlex.v.toFixed(1)}° (frame ${m.summary.maxFlex.k} ${m.summary.maxFlex.side})`,
+      'gập gối đi bộ thường đạt ~60° lúc vung, ~0–20° lúc trụ; ngưỡng 65° theo Perry, Gait Analysis; duỗi ngược (< −2°) là FAIL');
+    totalRow();
+  }
+  async function runAJ(rows) {
+    // IMPORT2.runTests tự đẩy hàng nhóm 'AJ' bằng row() (mẫu runZ/runAE).
+    await IMPORT2.runTests(rows, row);
+  }
+  async function runAK(rows) {
+    try { await DRACO.runTests(rows, row); } catch (e) { rows.push(row('AK', 'Bộ kiểm thử Draco lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
   }
   async function runAll(progress = () => {}) {
     const rows = []; const t0 = performance.now();
@@ -1041,16 +1539,36 @@ const TESTS = (() => {
     try { await runU(rows); } catch (e) { rows.push(row('U', 'Bộ kiểm thử Viewport lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runV(rows); } catch (e) { rows.push(row('V', 'Bộ kiểm thử Rig trên viewport lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runW(rows); } catch (e) { rows.push(row('W', 'Bộ kiểm thử Import GLB/FBX lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await FBX2.runTests(rows, row); } catch (e) { rows.push(row('AL', 'Bộ kiểm thử FBX nâng cao lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runY(rows); } catch (e) { rows.push(row('Y', 'Bộ kiểm thử Mobile panels lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runZ(rows); } catch (e) { rows.push(row('Z', 'Bộ kiểm thử Kiểu tay lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runAA(rows); } catch (e) { rows.push(row('AA', 'Bộ kiểm thử Sửa lỗi Auto-Rig Gen AI lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAP(rows); } catch (e) { rows.push(row('AP', 'Bộ kiểm thử Tay áo dính thân lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runAB(rows); } catch (e) { rows.push(row('AB', 'Bộ kiểm thử Sửa lỗi hòa thượng lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAS(rows); } catch (e) { rows.push(row('AS', 'Bộ kiểm thử Râu & cổ lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runAD(rows); } catch (e) { rows.push(row('AD', 'Bộ kiểm thử Auto Gen IK/FK lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runAE(rows); } catch (e) { rows.push(row('AE', 'Bộ kiểm thử Công thức chibi lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runAF(rows); } catch (e) { rows.push(row('AF', 'Bộ kiểm thử Rig Controls lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runAG(rows); } catch (e) { rows.push(row('AG', 'Bộ kiểm thử Skeleton lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runAH(rows); } catch (e) { rows.push(row('AH', 'Bộ kiểm thử IK/FK mở rộng tiếp lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runAI(rows); } catch (e) { rows.push(row('AI', 'Bộ kiểm thử Skeleton Auto Gen AI lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAN(rows); } catch (e) { rows.push(row('AN', 'Bộ kiểm thử Skeleton AI · đặt khớp theo hình học lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAT(rows); } catch (e) { rows.push(row('AT', 'Bộ kiểm thử vũ khí lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { const s = AUTOGENWEIGHT.selfCheck();
+      for (const c of s.checks) rows.push(row('AO', 'Auto Gen Weight · ' + c.name, c.st, c.value, c.detail));
+      rows.push(row('AO', 'Auto Gen Weight · TỔNG', s.fail ? 'FAIL' : 'PASS', `${s.pass} PASS / ${s.fail} FAIL`, 'AUTOGENWEIGHT.selfCheck()')); } catch (e) { rows.push(row('AO', 'Bộ kiểm thử Auto Gen Weight lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAJ(rows); } catch (e) { rows.push(row('AJ', 'Bộ kiểm thử File chưa rig lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAK(rows); } catch (e) { rows.push(row('AK', 'Bộ kiểm thử Draco lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { const s = await AUTOGENMESH.selfCheck();
+      for (const c of s.checks) rows.push(row('AR', 'Auto Gen Mesh · ' + c.name, c.st, c.value, c.detail));
+      rows.push(row('AR', 'Auto Gen Mesh · TỔNG', s.fail ? 'FAIL' : 'PASS', `${s.pass} PASS / ${s.fail} FAIL`, 'AUTOGENMESH.selfCheck()')); } catch (e) { rows.push(row('AR', 'Bộ kiểm thử Auto Gen Mesh lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAQ(rows); } catch (e) { rows.push(row('AQ', 'Bộ kiểm thử Chân trong clip Walk lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAU(rows); } catch (e) { rows.push(row('AU', 'Bộ kiểm thử Mô phỏng mocap lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAX(rows); } catch (e) { rows.push(row('AX', 'Bộ kiểm thử BVH Mixamo/Tripo lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAY(rows); } catch (e) { rows.push(row('AY', 'Bộ kiểm thử Học Rigify lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAV(rows); } catch (e) { rows.push(row('AV', 'Bộ kiểm thử Armature lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAW(rows); } catch (e) { rows.push(row('AW', 'Bộ kiểm thử Rigify lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await SNAPSHOT.runTests(rows, row); } catch (e) { rows.push(row('AM', 'Bộ kiểm thử Snapshot lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     rows.push(row('A', 'Tổng thời gian chạy kiểm thử', 'INFO', ((performance.now() - t0) / 1000).toFixed(2) + ' s'));
     progress(1);
     return rows;

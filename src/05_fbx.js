@@ -50,7 +50,7 @@ const FBX = (() => {
   const objName = s => String(s).split('\x00\x01')[0].split('::').pop();
 
   async function parse(buf) {
-    const { version, top } = await parseTree(buf); const T = Object.fromEntries(top.map(n => [n.name, n]));
+    const { version, top } = FBX2.isAscii(buf) ? FBX2.parseAsciiTree(buf) : await parseTree(buf); const T = Object.fromEntries(top.map(n => [n.name, n]));
     const gs = props70(child(T.GlobalSettings, 'Properties70') ? T.GlobalSettings : null);
     const usf = (gs.UnitScaleFactor && gs.UnitScaleFactor[0]) || 1, toM = usf / 100;
     const up = gs.UpAxis ? gs.UpAxis[0] : 1, upSign = gs.UpAxisSign ? gs.UpAxisSign[0] : 1;

@@ -106,26 +106,42 @@ const IMPORT = (() => {
     checkAbort(sig);
     report(0, 1); await yieldUI(); checkAbort(sig);   // buffer đã có trong RAM (importFile đọc ở bước này)
     report(1, 0); await yieldUI();
-    let sc;
+    let sc, dracoNote = '';
     try {
-      sc = /\.fbx$/i.test(name) ? await FBX.parse(buf) : GLTF.parse(buf);
+      let parseBuf = buf;
+      // v8 Đội B: file .glb nén Draco — giải mã trước rồi mới đưa vào GLTF.parse hiện có.
+      if (/\.glb$/i.test(name) && typeof DRACO !== 'undefined' && DRACO.isDraco(buf)) {
+        const d = await DRACO.parseAsync(buf, { signal: sig,
+          onProgress: p => { if (typeof opts.onProgress === 'function') opts.onProgress({ stage: 'parse', label: 'Giải mã Draco: ' + p.label, pct: Math.round(12 + p.pct * 0.55), elapsed: p.elapsed, eta: p.eta }); } });
+        parseBuf = d.buffer;
+        if (d.decoded) dracoNote = 'File nén Draco — đã giải mã ' + d.primitives + ' primitive (' + fmtInt(d.verts) + ' đỉnh / ' + fmtInt(d.tris) + ' tam giác) trong ' + d.decodeMs + ' ms.';
+      }
+      sc = /\.fbx$/i.test(name) ? await FBX.parse(buf) : GLTF.parse(parseBuf);
     } catch (e) {
+      if (e.code === 'ABORTED') throw e;   // Hủy giữa giải mã: ném nguyên, không bọc thành lỗi đọc file
       // lỗi parser đã là tiếng Việt (vd. FBX ASCII, thiếu chữ ký glTF) — giữ nguyên, thêm tên file;
       // lỗi thô của JS (vd. typed array khi file bị cắt dở) thì thêm gợi ý tiếng Việt
-      const known = /^(Không phải GLB|GLB thiếu|Không phải FBX|FBX dạng|FBX:)/.test(e.message || '');
+      const known = /^(Không phải GLB|GLB thiếu|Không phải FBX|FBX dạng|FBX ASCII|FBX:|Không giải mã được Draco|File này nén bằng Meshopt)/.test(e.message || '');
       throw new Error(`Không đọc được "${name}": ${e.message}${known ? '' : ' — file có thể bị hỏng hoặc cắt dở, hãy xuất lại file rồi nhập lại.'}`);
     }
     report(1, 1); await yieldUI(); checkAbort(sig);
     sc.name = (name || sc.name || 'model').replace(/\.[^.]+$/, '');
     const warns = [];
+    if (dracoNote) warns.push(dracoNote);
     if (!sc.joints.length && !sc.meshes.length) throw new Error(`File "${name}" không có xương và không có mesh — không dùng làm nhân vật được. Kiểm tra lại file xuất (có thể chỉ là scene rỗng).`);
-    if (!sc.joints.length) throw new Error(`File "${name}" không có xương nào — chỉ có mesh tĩnh, không rig được. Hãy xuất lại file đã rig (Mixamo / Tripo / Blender).`);
+    const unrigged = !sc.joints.length;   // v8 Đội A: file chưa rig — không ném lỗi nữa
+    if (unrigged) warns.push('File chưa có xương nào — chỉ có mesh tĩnh, cần rig bằng Auto Gen Skeleton AI ở tab "File chưa rig" trước khi dùng cho mocap / retarget / xuất.');
     if (!sc.meshes.length) warns.push('File không có mesh — chỉ dùng làm rig chuyển động (retarget / xuất clip), không hiện hình người.');
     if (!sc.anims.length) warns.push('File không có clip animation nhúng.');
     report(2, 1); await yieldUI(); checkAbort(sig);
     const sum = summarize(sc, { name, size: buf.byteLength });
+    const combo = FBX2.classify(sc);   // v8 Đội C: phân loại tổ hợp (mesh/xương/da/clip)
+    const hash = FBX2.hashBuffer(buf);
+    const duplicate = FBX2.findDuplicate(name, buf.byteLength, hash);
+    if (duplicate) warns.push(`File này đã nhập lúc ${duplicate.timeVi} (${duplicate.kindVi}) — nhập lại?`);
+    if (!opts.skipHistory) FBX2.addHistory({ name, size: buf.byteLength, hash, kind: combo.kind, mesh: combo.mesh, joints: combo.joints, verts: combo.verts, tris: combo.tris, skinned: combo.skinned, clips: combo.clips, result: 'ok' });
     report(3, 1); await yieldUI(); checkAbort(sig);
-    return { sc, summary: sum, warns };
+    return unrigged ? { sc, summary: sum, warns, combo, duplicate, unrigged: true } : { sc, summary: sum, warns, combo, duplicate };
   }
 
   /* ---------------- nhập 1 File (từ <input> hoặc kéo-thả) ---------------- */
@@ -140,7 +156,14 @@ const IMPORT = (() => {
     try { buf = await file.arrayBuffer(); }
     catch (e) { throw new Error(`Không đọc được file "${file.name}": ${e.message}`); }
     checkAbort(sig);
-    const { sc, summary, warns } = await parseBuffer(buf, file.name, { signal: sig, onProgress: opts.onProgress });
+    const { sc, summary, warns, combo, unrigged } = await parseBuffer(buf, file.name, { signal: sig, onProgress: opts.onProgress });
+    if (unrigged) {
+      // v8 Đội A: file chưa rig — không cài làm rig đích, không chạy RIGCHECK
+      // lên scene 0 xương; giao cho IMPORT2 (hiện mesh + chờ rig bằng AI).
+      if (typeof IMPORT2 === 'undefined' || typeof IMPORT2.handleUnrigged !== 'function')
+        throw new Error(`File "${file.name}" chưa có xương nào — cần rig bằng AI, nhưng module IMPORT2 chưa nạp (thiếu src/58_import2.js trong build).`);
+      return IMPORT2.handleUnrigged(sc, summary, warns);
+    }
     report(4, 0.3); await yieldUI(); checkAbort(sig);
     // chạy bộ test rig 3DLabTools lên rig vừa nhập (nếu Đội F2 đã nạp module)
     let rigtest = null, rigtestNote = '';
@@ -165,7 +188,7 @@ const IMPORT = (() => {
       }
     } else { throw new Error('Trang chưa sẵn sàng (thiếu setTarget) — tải lại trang rồi nhập lại.'); }
     report(4, 1);
-    const out = { ...summary, warns, rigtest, rigtestNote, tree: treeRows(sc) };
+    const out = { ...summary, warns, rigtest, rigtestNote, tree: treeRows(sc), combo };
     log(`Nhập ${file.name}: ${summary.joints} xương, ${fmtInt(summary.verts)} đỉnh, ${summary.clips.length} clip, loại ${summary.rigType.label}${rigtest ? `, test rig ${rigtest.score} điểm (${rigtest.pass} PASS / ${rigtest.warn} WARN / ${rigtest.fail} FAIL)` : ''}`);
     return out;
   }
@@ -179,7 +202,7 @@ const IMPORT = (() => {
       try {
         const bin = atob(window.MONK_GLB_B64), u = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
-        const { sc, summary, warns } = await parseBuffer(u.buffer, 'hoathuong2.glb');
+        const { sc, summary, warns } = await parseBuffer(u.buffer, 'hoathuong2.glb', { skipHistory: true });
         const RC = A() && A().RIGCHECK; let rt = null;
         if (RC && typeof RC.runRigTests === 'function') { const tr = RC.runRigTests(sc); rt = { type: tr.type, score: tr.score, pass: tr.pass, warn: tr.warn, fail: tr.fail }; }
         out.monk = { ...summary, warns, rigtest: rt, rigtestNote: rt ? '' : 'chưa có module kiểm tra rig' };
@@ -188,11 +211,11 @@ const IMPORT = (() => {
     try { await parseBuffer(new TextEncoder().encode('day khong phai glb').buffer, 'hong.glb'); out.badFile = { error: 'KHÔNG báo lỗi khi parse file hỏng — BUG' }; }
     catch (e) { out.badFile = { ok: true, message: e.message }; }
     if (opts.fbxBuf) {
-      try { const { summary, warns } = await parseBuffer(opts.fbxBuf, opts.fbxName || 'mau.fbx'); out.fbx = { ...summary, warns }; }
+      try { const { summary, warns } = await parseBuffer(opts.fbxBuf, opts.fbxName || 'mau.fbx', { skipHistory: true }); out.fbx = { ...summary, warns }; }
       catch (e) { out.fbx = { error: e.message }; }
     }
     if (opts.glbBuf) {
-      try { const { summary, warns } = await parseBuffer(opts.glbBuf, opts.glbName || 'mau.glb'); out.glb = { ...summary, warns }; }
+      try { const { summary, warns } = await parseBuffer(opts.glbBuf, opts.glbName || 'mau.glb', { skipHistory: true }); out.glb = { ...summary, warns }; }
       catch (e) { out.glb = { error: e.message }; }
     }
     return out;

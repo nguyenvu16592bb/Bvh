@@ -10,6 +10,27 @@
   if ($('p-rigcheck') || $('p-rigtest')) return;
   const tabs = $('tabs'); if (!tabs) return;
   const esc = A.esc;
+
+  /* ============ Đội J (v8): CSS riêng của tab test, inject từ module này ============
+     Không sửa shell. body.rt-test-on được bật/tắt khi pane #p-rigtest mở/đóng
+     (MutationObserver ở cuối file). Desktop: nới cột kết quả 400 → 520px, viewport
+     vẫn thấy bên trái. Mobile: viewport thu còn 40dvh + ẩn nhật ký để bảng kết
+     quả cao hơn, chừa chỗ cho thanh nhanh cố định dưới cùng. */
+  const rtStyle = document.createElement('style');
+  rtStyle.id = 'rtVpStyle';
+  rtStyle.textContent = `
+#rtTable tr.rt-click{cursor:pointer}
+#rtTable tr.rt-click td{min-height:44px;padding-top:10px;padding-bottom:10px}
+#rtTable tr.rt-click:hover td{background:#1d2635}
+#rtTable tr.rt-sel td{background:#1d2f4d;box-shadow:inset 3px 0 0 var(--acc)}
+#rtVpImg{width:100%;display:block;border:1px solid var(--line);border-radius:9px;background:#1a1d23;min-height:120px}
+@media (min-width:901px){body.rt-test-on main{grid-template-columns:minmax(0,1fr) 520px}}
+@media (max-width:900px){
+  body.rt-test-on .stage{height:40vh;height:40dvh}
+  body.rt-test-on #log{display:none}
+  body.rt-test-on #p-rigtest{padding-bottom:70px}
+}`;
+  document.head.appendChild(rtStyle);
   const SEV_BG = { CRITICAL: '#ff6b6b', HIGH: '#eda63e', MEDIUM: 'var(--warn)', LOW: '#8aa4ff' };
   const SEV_TXT = { CRITICAL: '#fff', HIGH: '#2a1d00', MEDIUM: '#3a2a00', LOW: '#12224d' };
   const sevBadge = s => `<span class="st" style="background:${SEV_BG[s] || '#888'};color:${SEV_TXT[s] || '#fff'}">${RC.SEV_VI[s] || s}</span>`;
@@ -68,9 +89,20 @@
   <div id="rtGate"></div>
   <div class="row"><label>Loại rig</label><select id="rtType" style="flex:1"><option value="auto">Tự động nhận diện</option><option value="mixamo">Mixamo</option><option value="tripo">Tripo</option></select></div>
   <div class="row"><button class="btn big" id="rtRun">Chạy bộ test rig</button></div>
+  <!-- Đội L (v8): chèn ngay sau hàng #rtRun -->
+  <div class="row"><button class="btn sec" id="rtCap">📷 Chụp frame ở tư thế đang lỗi</button></div>
+  <!-- Đội W (v8): chèn ngay sau hàng #rtCap -->
+  <div class="row"><button class="btn sec" id="rtCapMulti">📷📷 Chụp 4 góc</button><button class="btn sec" id="rtCapSeq">🎞 Dãy frame quanh lỗi</button><button class="btn sec" id="rtCapAnn">⭕ Khoanh khớp lỗi</button></div>
   <div class="score" id="rtScore"></div>
+  <h3>Nhân vật trên viewport</h3>
+  <div class="note">Ảnh chụp viewport (tĩnh) — tự cập nhật mỗi lần chạy test, khi bấm vào một hàng lỗi/cảnh báo, hoặc bấm “Làm mới ảnh”. Đây KHÔNG phải viewport sống thứ hai: trang chỉ có một canvas WebGL (#gl); muốn xoay/phóng trực tiếp thì dùng viewport thật ở phía trên (mobile) / bên trái (desktop).</div>
+  <img id="rtVpImg" alt="Ảnh chụp viewport: nhân vật đang kiểm tra">
+  <div class="row"><button class="btn sec" id="rtVpRefresh">📷 Làm mới ảnh</button><button class="btn sec" id="rtVpWhole">Xem toàn thân</button></div>
+  <div class="note mono" id="rtVpCap" style="white-space:normal">Chưa có ảnh — bấm “Chạy bộ test rig” hoặc “Làm mới ảnh”.</div>
   <div class="row"><label>Lọc</label><select id="rtFilter"><option value="">Tất cả</option><option value="PASS">PASS</option><option value="WARN">WARN</option><option value="FAIL">FAIL</option></select></div>
   <div style="max-height:340px;overflow:auto"><table id="rtTable"></table></div>
+  <div id="rtFocus" class="note" style="display:none;white-space:normal"></div>
+  <div class="row"><button class="btn sec" id="rtClearHi" style="display:none">✕ Xoá tô sáng khớp</button></div>
   <h3>So sánh Tripo ↔ Mixamo</h3>
   <div class="note">Bảng đối chiếu dùng 2 rig chuẩn của trang (preset Mixamo và preset Tripo) + độ phủ của rig đang nạp. Gợi ý map tên: bỏ/thêm tiền tố <span class="mono">mixamorig:</span> khi chuyển loại, giữ nút Armature làm gốc cho Tripo.</div>
   <div class="row"><button class="btn sec" id="rtCompare">So sánh Mixamo ↔ Tripo</button></div>
@@ -217,22 +249,217 @@
   $('rcConfirm').onclick = () => { RC.confirmReview(); A.log('Kiểm tra Rig: người dùng đã xác nhận các mục REVIEW — cổng mở.'); refreshAll(); };
 
   /* ================= TAB 2: BỘ TEST ================= */
+  let rtShown = []; // các hàng đang hiện sau lọc (để bấm hàng → đúng kết quả)
   function renderTestRun() {
     const tr = RC.getTestRun();
-    if (!tr) { $('rtScore').innerHTML = ''; $('rtTable').innerHTML = ''; return; }
+    if (!tr) { $('rtScore').innerHTML = ''; $('rtTable').innerHTML = ''; rtShown = []; return; }
     $('rtScore').innerHTML = `<div>Điểm<b>${tr.score}</b></div><div>PASS<b style="color:var(--pass)">${tr.pass}</b></div><div>WARN<b style="color:var(--warn)">${tr.warn}</b></div><div>FAIL<b style="color:var(--fail)">${tr.fail}</b></div><div>Loại rig<b>${esc(RC.RIG_TYPE_VI[tr.type] || tr.type)}</b></div><div>Tổng<b>${tr.results.length}</b></div>`;
     const f = $('rtFilter').value;
-    const rows = tr.results.filter(r => !f || r.status === f);
-    $('rtTable').innerHTML = '<tr><th></th><th>Kiểm tra</th><th>Giá trị</th></tr>' + rows.map(r =>
-      `<tr><td><span class="st ${r.status}">${r.status}</span></td><td>${esc(r.label)}${r.detail ? `<br><span class="mono">${esc(r.detail)}</span>` : ''}${r.fix ? `<br><small>Cách sửa: ${esc(r.fix)}</small>` : ''}</td><td class="mono">${esc(r.value)}</td></tr>`).join('');
+    rtShown = tr.results.filter(r => !f || r.status === f);
+    $('rtTable').innerHTML = '<tr><th></th><th>Kiểm tra</th><th>Giá trị</th></tr>' + rtShown.map((r, i) =>
+      `<tr${r.status !== 'PASS' ? ` class="rt-click" data-rt="${i}" title="Bấm để xoay viewport tới khớp lỗi"` : ''}><td><span class="st ${r.status}">${r.status}</span></td><td>${esc(r.label)}${r.detail ? `<br><span class="mono">${esc(r.detail)}</span>` : ''}${r.fix ? `<br><small>Cách sửa: ${esc(r.fix)}</small>` : ''}</td><td class="mono">${esc(r.value)}</td></tr>`).join('');
   }
   $('rtRun').onclick = () => {
     if (!S.target) { A.log('Bộ test Rig: chưa có rig để chạy.'); return; }
     try { const tr = RC.runRigTests(S.target, $('rtType').value);
       A.log(`Bộ test Rig (${RC.RIG_TYPE_VI[tr.type]}): điểm ${tr.score} — ${tr.pass} PASS, ${tr.warn} WARN, ${tr.fail} FAIL / ${tr.results.length} mục.`);
-      renderTestRun(); refreshGate(); refreshValidation(); }
+      rtClearHi(); renderTestRun(); refreshGate(); refreshValidation(); rtRefreshImg('vừa chạy xong bộ test'); }
     catch (e) { A.log('Bộ test Rig lỗi: ' + e.message); }
   };
+
+  /* Đội L (v8): chụp frame ở tư thế đang lỗi để soi nhân vật — dùng đúng CAP.frame
+     như nút gốc #bCapOne (fit khung, không lớp phủ debug); ảnh vào CAP.shots qua
+     BVHAPP.addShot (hiện trong #capGal, tab 5) + tải PNG, không đè ảnh cũ. */
+  $('rtCap').onclick = () => {
+    if (!S.target) { A.log('Bộ test Rig: chưa có rig để chụp.'); return; }
+    try { const it = S.targetItem; if (!it) return; const k = S.anim ? A.frameK() : 0; const a = S.anim;
+      const url = CAP.frame(it, a, k, { overlays: false, grid: true });
+      const label = CAP.shotLabel((a ? a.name : S.target.name) + ' · test rig', k, a ? a.fps : 0);
+      if (A.addShot) A.addShot(label, url);
+      CAP.dl(url, label.replace(/[^\w.-]+/g, '_') + '.png');
+      A.log('Bộ test Rig: đã chụp frame ' + k + ' (lưu vào mục Chụp frame, tab 5).');
+    } catch (e) { A.log('Bộ test Rig: chụp lỗi: ' + e.message); }
+  };
+
+  /* Đội W (v8): chụp mở rộng ở tab test rig — dùng CAP.captureMultiAngle /
+     captureSequence / annotateShot (vòng v8). Khớp lỗi lấy từ hàng đang tô sáng
+     (rtHi — đặt khi bấm 1 hàng WARN/FAIL, qua rtFocusRow/rtInferJoint); frame
+     lỗi = frame hiện tại của timeline (hàng test rig không mang frame).
+     rtHi khai báo bằng `let` ở phía dưới file — handler chỉ đọc lúc bấm nên
+     không vướng TDZ. Ảnh vào CAP.shots qua A.renderShot (hiện trong #capGal,
+     tab 5) + tải PNG, không đè ảnh cũ. */
+  const rtCapShot = s => { if (A.renderShot) A.renderShot(s); else if (A.addShot) A.addShot(s.label, s.url); };
+  const rtErrJoint = () => (typeof rtHi !== 'undefined' && rtHi ? rtHi.name : null);
+  const rtErrFrame = () => S.anim ? A.frameK() : 0;
+  $('rtCapMulti').onclick = () => { if (!S.target || !S.targetItem) { A.log('Bộ test Rig: chưa có rig để chụp.'); return; }
+    try { const cap = rtCap(); if (!cap || !cap.captureMultiAngle) { A.log('Bộ test Rig: chưa có CAP.captureMultiAngle (cần build v8 mới).'); return; }
+      cap.captureMultiAngle(S.targetItem, S.anim, rtErrFrame(), { joint: rtErrJoint() }).forEach(rtCapShot);
+      A.log('Bộ test Rig: đã chụp 4 góc ở frame ' + rtErrFrame() + ' (lưu vào mục Chụp frame, tab 5).'); }
+    catch (e) { A.log('Bộ test Rig: chụp 4 góc lỗi: ' + e.message); } };
+  $('rtCapSeq').onclick = () => { if (!S.target || !S.targetItem) { A.log('Bộ test Rig: chưa có rig để chụp.'); return; }
+    try { const cap = rtCap(); if (!cap || !cap.captureSequence) { A.log('Bộ test Rig: chưa có CAP.captureSequence (cần build v8 mới).'); return; }
+      const r = cap.captureSequence(S.targetItem, S.anim, rtErrFrame(), 5, { joint: rtErrJoint() });
+      r.shots.forEach(rtCapShot); rtCapShot(r.sheetShot);
+      A.log('Bộ test Rig: đã chụp dãy ' + r.frames.length + ' frame quanh frame ' + rtErrFrame() + ' + 1 bảng sheet.'); }
+    catch (e) { A.log('Bộ test Rig: chụp dãy frame lỗi: ' + e.message); } };
+  $('rtCapAnn').onclick = async () => { const cap = rtCap(); if (!cap || !cap.annotateShot) { A.log('Bộ test Rig: chưa có CAP.annotateShot (cần build v8 mới).'); return; }
+    const last = [...cap.shots].reverse().find(s => s.it); if (!last) { A.log('Bộ test Rig: chưa có ảnh đơn frame nào để khoanh — chụp 1 ảnh trước.'); return; }
+    const j = rtErrJoint() || last.joint; if (!j) { A.log('Bộ test Rig: chưa rõ khớp lỗi: bấm 1 hàng WARN/FAIL trước, hoặc chọn 1 xương.'); return; }
+    try { const r = await cap.annotateShot(last.id, j);
+      if (!r.ok) { A.log('Bộ test Rig: không khoanh được: ' + r.reason); return; }
+      if (A.updateShotFigure) A.updateShotFigure(last.id);
+      A.log('Bộ test Rig: đã khoanh khớp ' + j + ' lên ảnh mới nhất.'); }
+    catch (e) { A.log('Bộ test Rig: khoanh khớp lỗi: ' + e.message); } };
+
+  /* ============ Đội J (v8): viewport trong tab test — bấm lỗi → xoay tới + tô sáng khớp ============
+     - Ảnh chụp viewport tĩnh (#rtVpImg) bằng CAP.frame(..., {fit:false}) — giữ nguyên
+       camera viewport thật; KHÔNG tạo context WebGL thứ hai.
+     - Tô sáng qua S.hooks → VIEW.overlay (mẫu 57_ui_skelai.js): tick của 12_ui.js xoá
+       overlay mỗi frame rồi chạy hooks nên hook phải đẩy lại điểm/đoạn mỗi frame.
+     - runRigTests không chạm VIEW (đã đo: sau khi chạy, VIEW.items vẫn 1 item hiện,
+       nhân vật còn nguyên) nên không cần sửa gì ở đó. */
+  const stripPre = n => String(n || '').replace(/^mixamorig:/, '');
+  const ROLE_TO_CANON_J = { root: 'Hips', head: 'Head', hips: 'Hips', spine: 'Spine', chest: 'Spine1', neck: 'Neck',
+    shoulder_L: 'LeftShoulder', upperarm_L: 'LeftArm', lowerarm_L: 'LeftForeArm', hand_L: 'LeftHand',
+    shoulder_R: 'RightShoulder', upperarm_R: 'RightArm', lowerarm_R: 'RightForeArm', hand_R: 'RightHand',
+    upperleg_L: 'LeftUpLeg', lowerleg_L: 'LeftLeg', foot_L: 'LeftFoot', toe_L: 'LeftToeBase',
+    upperleg_R: 'RightUpLeg', lowerleg_R: 'RightLeg', foot_R: 'RightFoot', toe_R: 'RightToeBase' };
+  const LABEL_TO_CANON_J = { LeftUpperArm: 'LeftArm', LeftLowerArm: 'LeftForeArm', LeftUpperLeg: 'LeftUpLeg', LeftLowerLeg: 'LeftLeg',
+    RightUpperArm: 'RightArm', RightLowerArm: 'RightForeArm', RightUpperLeg: 'RightUpLeg', RightLowerLeg: 'RightLeg',
+    LeftShoulder: 'LeftShoulder', RightShoulder: 'RightShoulder', LeftHand: 'LeftHand', RightHand: 'RightHand',
+    LeftFoot: 'LeftFoot', RightFoot: 'RightFoot', LeftToe: 'LeftToeBase', RightToe: 'RightToeBase',
+    Hips: 'Hips', Spine: 'Spine', Chest: 'Spine1', Neck: 'Neck', Head: 'Head' };
+  function rtFindJoint(name) { // tên thô / canon / vai trò → {idx, name} hoặc null
+    const sc = S.target; if (!sc || !name) return null;
+    const canon = LABEL_TO_CANON_J[name] || ROLE_TO_CANON_J[name] || stripPre(name);
+    let i = sc.nodes.findIndex(n => n.name === name);
+    if (i < 0) i = sc.nodes.findIndex(n => stripPre(n.name) === canon);
+    if (i < 0 && A.SK) { const roles = A.SK.roles(sc);
+      const sk = Object.keys(ROLE_TO_CANON_J).find(k => ROLE_TO_CANON_J[k] === canon);
+      if (sk && roles[sk] != null) i = roles[sk]; }
+    if (i < 0 || !sc.joints.includes(i)) return null;
+    return { idx: i, name: sc.nodes[i].name };
+  }
+  function rtInferJoint(row) {
+    if (row.joint) { const f = rtFindJoint(row.joint); if (f) return { ...f, how: 'hàng test gắn khớp “' + row.joint + '”' }; }
+    const sc = S.target; if (!sc) return null;
+    const text = (row.label || '') + ' | ' + (row.detail || '') + ' | ' + (row.value || '');
+    const reTest = n => new RegExp('(^|[^A-Za-z0-9_:])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^A-Za-z0-9_]|$)');
+    const names = sc.joints.map(j => sc.nodes[j].name).sort((a, b) => b.length - a.length);
+    for (const n of names) if (reTest(n).test(text) || reTest(stripPre(n)).test(text))
+      return { idx: sc.nodes.findIndex(x => x.name === n), name: n, how: 'suy từ tên “' + n + '” trong chi tiết lỗi' };
+    for (const c of Object.keys(LABEL_TO_CANON_J)) if (reTest(c).test(text)) { const f = rtFindJoint(c); if (f) return { ...f, how: 'suy từ tên “' + c + '” trong chi tiết lỗi' }; }
+    for (const c of Object.keys(ROLE_TO_CANON_J)) if (reTest(c).test(text)) { const f = rtFindJoint(c); if (f) return { ...f, how: 'suy từ vai trò “' + c + '” trong chi tiết lỗi' }; }
+    return null;
+  }
+  let rtHi = null; // {sc, idx, name, status} — khớp đang tô sáng
+  let rtLabelDiv = null;
+  function rtLabelEl() {
+    if (rtLabelDiv) return rtLabelDiv;
+    const vp = document.querySelector('.vp'); if (!vp) return null;
+    rtLabelDiv = document.createElement('div');
+    rtLabelDiv.style.cssText = 'position:absolute;pointer-events:none;font:700 11px sans-serif;color:#fff;background:rgba(180,30,10,.88);border-radius:6px;padding:2px 7px;transform:translate(-50%,-160%);white-space:nowrap;display:none;z-index:6';
+    vp.appendChild(rtLabelDiv); return rtLabelDiv;
+  }
+  function rtHideLabel() { if (rtLabelDiv) rtLabelDiv.style.display = 'none'; }
+  function rtJointPos(idx) {
+    const it = S.targetItem; if (!it || !it.W) return null;
+    return A.M.add(A.M.m4pos(it.W[idx]), it.offset || [0, 0, 0]);
+  }
+  function rtPushHi() { // vẽ tô sáng 1 lần (hook gọi mỗi frame; gọi tay trước khi chụp ảnh)
+    if (!rtHi) return;
+    const sc = S.target, it = S.targetItem;
+    if (!sc || !it || !it.W || it.sc !== sc || rtHi.sc !== sc) return;
+    const p = rtJointPos(rtHi.idx); if (!p) return;
+    /* ghim camera vào khớp khi “Bám theo” + clip đã giải đang kéo tâm về hông
+       (tick 12_ui.js lerp cam.tgt về hông mỗi frame, trước khi chạy hooks) —
+       chỉ ghim trong lúc tô sáng còn bật, không đổi cài đặt của user; xoá tô
+       sáng là thả camera ra. */
+    if (S.sol && $('vFollow') && $('vFollow').checked) A.VIEW.cam.tgt = p.slice(); // ghim vào vị trí khớp HIỆN TẠI (theo cả khi clip đang phát)
+    const col = [1, 0.3, 0.15, 0.95];
+    A.VIEW.overlay.handles.push([...p, 1, 0.25, 0.15, 1]);
+    A.VIEW.overlay.big.push([...p, 1, 0.35, 0.15, 1]);
+    const seg = (a, b) => A.VIEW.overlay.lines.push([[...a, ...col], [...b, ...col]]);
+    const par = sc.nodes[rtHi.idx].parent;
+    if (par != null && sc.joints.includes(par)) { const q = rtJointPos(par); if (q) seg(p, q); }
+    for (const c of sc.nodes[rtHi.idx].children || []) if (sc.joints.includes(c)) { const q = rtJointPos(c); if (q) seg(p, q); }
+    const d = rtLabelEl();
+    if (d) { const pr = A.VIEW.project(p);
+      if (pr.vis) { d.style.display = ''; d.style.left = pr.x + 'px'; d.style.top = pr.y + 'px'; d.textContent = '● ' + rtHi.name + ' — ' + rtHi.status; }
+      else d.style.display = 'none'; }
+  }
+  S.hooks.push(() => { if (!rtHi) { rtHideLabel(); return; } rtPushHi(); });
+  function rtCap() { return (A.CAP || (typeof CAP !== 'undefined' ? CAP : null)); }
+  function rtRefreshImg(reason) {
+    const img = $('rtVpImg'), capEl = $('rtVpCap'); if (!img || !capEl) return;
+    const it = S.targetItem;
+    if (!S.target || !it) { capEl.textContent = 'Chưa có nhân vật trên viewport — mở model ở tab “Rig đích” rồi bấm lại.'; return; }
+    const cap = rtCap();
+    if (!cap || typeof cap.frame !== 'function') { capEl.textContent = 'Không có module chụp frame (CAP) — xem trực tiếp trên viewport thật.'; return; }
+    try {
+      rtPushHi(); // tô sáng kịp vào ảnh chụp
+      const k = S.anim ? Math.min(Math.round(S.frame || 0), S.anim.n - 1) : 0;
+      img.src = cap.frame(it, S.anim || null, k, { fit: false, overlays: true });
+      capEl.textContent = 'Ảnh chụp viewport lúc ' + new Date().toLocaleTimeString('vi-VN') + ' — ' + reason + '. Ảnh tĩnh: xoay/phóng trực tiếp trên viewport thật ở trên.';
+    } catch (e) { capEl.textContent = 'Không chụp được ảnh viewport: ' + e.message; }
+  }
+  function rtClearHi() {
+    rtHi = null; rtHideLabel();
+    if (A.VIEW && A.VIEW.opts) { A.VIEW.opts.selJoint = null; A.VIEW.opts.selItem = null; }
+    const f = $('rtFocus'); if (f) f.style.display = 'none';
+    const c = $('rtClearHi'); if (c) c.style.display = 'none';
+    document.querySelectorAll('#rtTable tr.rt-sel').forEach(tr => tr.classList.remove('rt-sel'));
+  }
+  function rtFocusRow(row, trEl) {
+    const fEl = $('rtFocus'); if (!fEl) return;
+    document.querySelectorAll('#rtTable tr.rt-sel').forEach(tr => tr.classList.remove('rt-sel'));
+    if (trEl) trEl.classList.add('rt-sel');
+    const found = rtInferJoint(row);
+    if (!found) {
+      rtHi = null; rtHideLabel();
+      fEl.style.display = '';
+      fEl.innerHTML = '<b>' + esc(row.label) + '</b> [' + row.status + '] — hàng này không gắn với 1 khớp cụ thể nên không xoay camera tới khớp nào được.<br><span class="mono">' + esc(row.detail || '') + '</span>' + (row.fix ? '<br>Cách sửa: ' + esc(row.fix) : '');
+      A.log('Bộ test Rig: hàng “' + row.label + '” không gắn với khớp cụ thể.');
+      return;
+    }
+    const it = S.targetItem;
+    if (!S.target || !it || !it.W) {
+      fEl.style.display = '';
+      fEl.innerHTML = 'Chưa có nhân vật trên viewport nên không xoay tới khớp <b>' + esc(found.name) + '</b> được.';
+      return;
+    }
+    const p = rtJointPos(found.idx);
+    if (!p) { fEl.style.display = ''; fEl.textContent = 'Không lấy được vị trí khớp ' + found.name + '.'; return; }
+    const before = { tgt: A.VIEW.cam.tgt.slice(), dist: A.VIEW.cam.dist };
+    A.VIEW.opts.selJoint = found.idx; A.VIEW.opts.selItem = it;
+    A.VIEW.focus(p, 0.35);
+    rtHi = { sc: S.target, idx: found.idx, name: found.name, status: row.status };
+    rtPushHi();
+    const after = { tgt: A.VIEW.cam.tgt.slice(), dist: A.VIEW.cam.dist };
+    const followWarn = (S.sol && $('vFollow') && $('vFollow').checked)
+      ? '<br><small>Camera đang ghim vào khớp này — “Bám theo” vẫn bật nhưng không kéo khung đi trong lúc tô sáng; bấm “✕ Xoá tô sáng khớp” để thả camera.</small>' : '';
+    fEl.style.display = '';
+    fEl.innerHTML = '<b>● ' + esc(found.name) + '</b> [' + row.status + '] — ' + esc(found.how) +
+      '<br>Hàng: ' + esc(row.label) + ' — <span class="mono">' + esc(row.detail || '') + '</span>' + (row.fix ? '<br>Cách sửa: ' + esc(row.fix) : '') +
+      '<br><span class="mono">Camera: tâm [' + before.tgt.map(v => v.toFixed(2)).join(', ') + '] dist ' + before.dist.toFixed(2) + ' m → [' + after.tgt.map(v => v.toFixed(2)).join(', ') + '] dist ' + after.dist.toFixed(2) + ' m</span>' + followWarn;
+    $('rtClearHi').style.display = '';
+    rtRefreshImg('bấm hàng “' + row.label + '” — khớp ' + found.name);
+    A.log('Bộ test Rig: xoay tới khớp ' + found.name + ' (' + row.label + ').');
+  }
+  $('rtTable').addEventListener('click', e => {
+    const trEl = e.target.closest('tr[data-rt]'); if (!trEl) return;
+    const row = rtShown[+trEl.dataset.rt]; if (row) rtFocusRow(row, trEl);
+  });
+  $('rtVpRefresh').onclick = () => rtRefreshImg('làm mới thủ công');
+  $('rtVpWhole').onclick = () => {
+    if (!S.targetItem || !A.VIEW) return;
+    A.VIEW.frameAll(); rtClearHi(); rtRefreshImg('xem toàn thân');
+  };
+  $('rtClearHi').onclick = rtClearHi;
+  /* bật/tắt class layout theo pane test mở hay đóng (tab đổi bởi 12_ui.js) */
+  const rtObs = new MutationObserver(() => document.body.classList.toggle('rt-test-on', pane2.classList.contains('on')));
+  rtObs.observe(pane2, { attributes: true, attributeFilter: ['class'] });
+  document.body.classList.toggle('rt-test-on', pane2.classList.contains('on'));
   $('rtFilter').onchange = renderTestRun;
   $('rtCompare').onclick = () => {
     try {
@@ -264,9 +491,11 @@
   });
   const gateRes = RC.installGate();
   A.log(`Kiểm tra Rig: đã bọc cổng validation cho nút xuất/retarget (${gateRes.wrapped.join(', ') || 'không có nút nào'}${gateRes.missing.length ? '; chưa thấy nút: ' + gateRes.missing.join(', ') : ''}).`);
-  S.onTarget.push(() => { RC._lastIssues = []; refreshAll(); });
+  S.onTarget.push(() => { RC._lastIssues = []; refreshAll(); rtClearHi();
+    const im = $('rtVpImg'); if (im) im.removeAttribute('src');
+    const cp = $('rtVpCap'); if (cp) cp.textContent = 'Rig đã đổi — bấm “Chạy bộ test rig” hoặc “Làm mới ảnh” để chụp lại.'; });
   S.onAnim.push(() => { refreshFlow(); renderDiag(); });
   btnCheck.addEventListener('click', () => setTimeout(refreshAll, 0));
-  btnTest.addEventListener('click', () => setTimeout(() => { renderTestRun(); refreshGate(); }, 0));
+  btnTest.addEventListener('click', () => setTimeout(() => { renderTestRun(); refreshGate(); rtRefreshImg('mở tab test'); }, 0));
   refreshAll();
 })();

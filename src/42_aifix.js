@@ -1,12 +1,13 @@
 /* ===================================================================================
    42_aifix.js — SỬA LỖI AUTO-RIG GEN AI (Đội J)
-   Phát hiện + sửa 6 loại lỗi rig do AI tạo ra, chạy trên rig đang nạp (S.target):
+   Phát hiện + sửa 7 loại lỗi rig do AI tạo ra, chạy trên rig đang nạp (S.target):
    (1) khớp lệch trục — khuỷu/gối lệch khỏi đường vai→cổ tay / hông→mắt cá
    (2) roll xương sai — roll lệch khỏi mặt phẳng gập tự nhiên
    (3) xoắn cổ tay / cẳng tay — vượt ngưỡng ARMS (25° WARN / 45° FAIL)
    (4) chuỗi xương đứt / không nối — cha giải phẫu sai, khe hở quá lớn, dài 0
    (5) thiếu khớp — thiếu vai trò trong 23 vai trò bắt buộc (RIGCHECK, không tự bịa xương)
    (6) weight rò sang vùng khác — PARTS.leaks
+   (7) tay áo dính thân — đỉnh tay áo (áo dài/cà sa) ăn weight xương thân thay vì xương tay (Đội T, v8)
    • Chỉ chạy khi người dùng bấm nút (UI ở 43_ui_aifix.js) — không tự sửa lúc tải trang.
    • Mỗi lần sửa có hoàn tác riêng (snapshot rest + weights + track clip bị chạm).
    • Không sửa file khác, không sửa test, không hạ ngưỡng. Guard mọi module tuỳ chọn.
@@ -27,9 +28,18 @@ const AIFIX = (() => {
        → FAIL chỉ khi ≥ 500 đỉnh hoặc ≥ 5% tổng đỉnh. */
   const TH = { axisWarnDeg: 8, axisFailDeg: 15, axisWarnFrac: 0.02, axisFailFrac: 0.04,
     rollWarn: 30, rollFail: 45, twistWarn: 25, twistFail: 45,
-    gapFrac: 0.35, zeroMm: 0.5, leakWarn: 1, leakFail: 500, leakFailFrac: 0.05 };
+    gapFrac: 0.35, zeroMm: 0.5, leakWarn: 1, leakFail: 500, leakFailFrac: 0.05,
+    /* (7) tay áo — hiệu chuẩn trên hòa thượng mẫu (probe 2026-12-04, H ≈ 2 m):
+       tay áo = đỉnh quanh chuỗi vai→cánh tay→cẳng tay, s ∈ [0,6, 3,0] (s = vị trí dọc
+       chuỗi, 0 = khớp vai, 1 = khớp cánh tay, 2 = khuỷu, 3 = cổ tay), bán kính 0,25·H.
+       s < 0,6 là vùng gốc vai — 821 đỉnh thân trội nằm trong đó nên LOẠI (kẻo cướp
+       nhầm ngực/vai); s ≥ 1,5 không còn đỉnh nào ăn weight thân (đo thật: 0 đỉnh).
+       Vùng tay áo: L 1.972 / R 1.956 đỉnh; ăn weight thân > 0,02: L 512 / R 315 đỉnh
+       (trung bình 0,17 / 0,15; cao nhất 0,49 / 0,48) — FAIL khi ≥ 100 đỉnh. */
+    sleeve: { sMin: 0.6, sMax: 3.0, radiusFrac: 0.25, torsoWThr: 0.02, failCount: 100, lagMm: 10, lagP90Mm: 20 } };
   const TYPE_VI = { axis: 'Khớp lệch trục', roll: 'Roll xương sai', twist: 'Xoắn cổ tay / cẳng tay',
-    broken: 'Chuỗi xương đứt', missing: 'Thiếu khớp', leak: 'Weight rò sang vùng khác' };
+    broken: 'Chuỗi xương đứt', missing: 'Thiếu khớp', leak: 'Weight rò sang vùng khác',
+    sleeve: 'Tay áo dính thân' };
   /* 20 vai trò có tên trong 23 vai trò của RIGCHECK + tên xương mẫu (preset Mixamo) + cha giải phẫu. */
   const ROLE_PRESET = { root: ['Armature/Hips', null], hips: ['Hips', 'root'], spine: ['Spine', 'hips'], chest: ['Spine2', 'spine'],
     neck: ['Neck', 'chest'], head: ['Head', 'neck'],
@@ -59,6 +69,192 @@ const AIFIX = (() => {
     const a = 2 * Math.atan2(M.dot([qrel[0], qrel[1], qrel[2]], axLocal), qrel[3]) * M.R2D;
     return ((a + 180) % 360 + 360) % 360 - 180;
   };
+
+  /* ================= (7) TAY ÁO DÍNH THÂN =================
+     Tay áo KHÔNG phải mesh riêng (hòa thượng mẫu: 1 mesh Body duy nhất) nên xác định
+     vùng tay áo bằng HÌNH HỌC ở tư thế nghỉ: đỉnh quanh chuỗi xương vai→cánh tay→
+     cẳng tay→cổ tay. s = vị trí dọc chuỗi (0 = khớp vai, 1 = khớp cánh tay, 2 = khuỷu,
+     3 = cổ tay); d = khoảng cách tới đoạn xương gần nhất. Chỉ lấy đỉnh mà weight tay
+     (bên đó) trội hơn weight thân — đỉnh thân trội (ngực/vai, 821 đỉnh nằm trong vùng
+     hình học) bị LOẠI nên không bao giờ cướp nhầm ngực. Chỉ đụng đỉnh có weight thân
+     > 0,02; ngoài vùng tay áo không đổi weight nào. */
+  function torsoJoints(sc) { const R = SK.roles(sc), out = [];
+    let j = R.neck; const seen = new Set();
+    while (j != null && !seen.has(j)) { seen.add(j); out.push(j); if (j === R.hips) break; j = sc.nodes[j].parent; }
+    for (const r of ['hips', 'spine', 'chest', 'neck']) if (R[r] != null && !out.includes(R[r])) out.push(R[r]);
+    return out; }
+  function armChain(sc, side) { const R = SK.roles(sc);
+    return ['shoulder_' + side, 'upperarm_' + side, 'lowerarm_' + side, 'hand_' + side].map(r => R[r]); }
+  function chainParam(p, pts) { // {d, s} của điểm p so với chuỗi pts (s: 0..pts.length-1, theo đoạn)
+    let best = { d: 1e9, s: 0 };
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const l2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2] || 1e-12;
+      let t = ((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1] + (p[2] - a[2]) * ab[2]) / l2;
+      t = M.clamp(t, 0, 1);
+      const q = [a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t];
+      const d = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+      if (d < best.d) best = { d, s: i + t };
+    }
+    return best; }
+  /* vùng tay áo ở tư thế nghỉ: {L:[{mi,v,s,d,wT,wA,wO}], R:[...], torsoDomInside, radius} */
+  function sleeveRegion(sc) {
+    if (!hasRIG() || !RIG.restPN) return null;
+    const R = SK.roles(sc), W = W_of(sc), H = H_of(sc);
+    const chJ = { L: armChain(sc, 'L'), R: armChain(sc, 'R') };
+    if (chJ.L.some(j => j == null) || chJ.R.some(j => j == null)) return null;
+    const torsoK = new Set(torsoJoints(sc).map(j => sc.joints.indexOf(j)).filter(k => k >= 0));
+    const chainK = { L: new Set(chJ.L.map(j => sc.joints.indexOf(j))), R: new Set(chJ.R.map(j => sc.joints.indexOf(j))) };
+    const chainPts = s => chJ[s].map(j => P_of(W, j));
+    const ptsL = chainPts('L'), ptsR = chainPts('R');
+    const radius = TH.sleeve.radiusFrac * H, out = { L: [], R: [], torsoDomInside: 0, radius };
+    for (let mi = 0; mi < sc.meshes.length; mi++) {
+      const m = sc.meshes[mi], nv = m.pos.length / 3;
+      const { P } = RIG.restPN(sc, m);
+      for (let v = 0; v < nv; v++) {
+        const p = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]];
+        const dL = chainParam(p, ptsL), dR = chainParam(p, ptsR);
+        const cd = dL.d <= dR.d ? dL : dR, side = dL.d <= dR.d ? 'L' : 'R';
+        if (cd.s < TH.sleeve.sMin || cd.s > TH.sleeve.sMax || cd.d > radius) continue;
+        let wT = 0, wA = 0, wO = 0;
+        for (let c = 0; c < 4; c++) { const w = m.wgt[v * 4 + c]; if (w <= 0) continue; const k = m.jnt[v * 4 + c];
+          if (torsoK.has(k)) wT += w; else if (chainK[side].has(k)) wA += w; else wO += w; }
+        if (!(wA > wT && wA >= wO)) { if (wT > wA && wT > 0.5) out.torsoDomInside++; continue; }
+        out[side].push({ mi, v, s: cd.s, d: cd.d, wT, wA, wO });
+      }
+    }
+    return out; }
+  /* kernel tam giác dọc chuỗi tay (vai/cánh tay/cẳng tay, khớp s = 0/1/2):
+     nội suy mượt, không gãy đột ngột ở khớp vai/khuỷu; s > 2 (cẳng tay→cổ tay) = thuần cẳng tay. */
+  function sleeveKernel(s) { const sK = Math.min(s, 2);
+    return [0, 1, 2].map(i => Math.max(0, 1 - Math.abs(sK - i))); }
+  /* Gán lại weight tay áo theo xương tay gần nhất. Chỉ đụng đỉnh tay áo có weight thân
+     > ngưỡng; weight thân → 0; weight xương khác (không thân, không tay bên này) giữ
+     nguyên; tối đa 4 xương/đỉnh; tổng weight chuẩn hoá = 1. Trả số đỉnh đã sửa + log. */
+  function fixSleeveWeights(sc, opts = {}) {
+    sc = sc || currentTarget(); if (!sc) throw new Error('Chưa có rig đang nạp (S.target null)');
+    if (!hasSK() || !hasRIG() || !RIG.restPN) throw new Error('Thiếu module SK/RIG — không xác định được vùng tay áo');
+    const reg = sleeveRegion(sc);
+    if (!reg) throw new Error('Không xác định được chuỗi xương tay (thiếu vai/cánh tay/cẳng tay/bàn tay) — không sửa tay áo');
+    const torsoK = new Set(torsoJoints(sc).map(j => sc.joints.indexOf(j)).filter(k => k >= 0));
+    const sides = opts.side ? [opts.side] : ['L', 'R'];
+    let fixed = 0, removedSum = 0; const perSide = {}, trans = new Map();
+    for (const side of sides) {
+      const ch = armChain(sc, side);
+      const kb = ch.slice(0, 3).map(j => sc.joints.indexOf(j));
+      if (kb.some(k => k < 0)) throw new Error('Thiếu xương tay bên ' + side + ' — không sửa tay áo bên đó');
+      const chainKs = new Set(ch.map(j => sc.joints.indexOf(j)));
+      let nSide = 0;
+      for (const sv of reg[side]) {
+        if (sv.wT <= TH.sleeve.torsoWThr) continue;
+        const m = sc.meshes[sv.mi], v = sv.v;
+        const kept = []; let keptSum = 0, fromBone = -1, fromW = -1;
+        for (let c = 0; c < 4; c++) { const w = m.wgt[v * 4 + c]; if (w <= 0) continue; const k = m.jnt[v * 4 + c];
+          if (torsoK.has(k)) { if (w > fromW) { fromW = w; fromBone = k; } continue; }
+          if (chainKs.has(k)) continue;
+          kept.push([k, w]); keptSum += w; }
+        const kw = sleeveKernel(sv.s), kSum = kw[0] + kw[1] + kw[2] || 1;
+        const nKernel = kw.filter(x => x > 0).length;
+        kept.sort((a, b) => b[1] - a[1]);
+        const kept2 = kept.slice(0, Math.max(0, 4 - nKernel));
+        const keptSum2 = kept2.reduce((a, x) => a + x[1], 0);
+        const scale = (1 - keptSum2) / kSum;
+        const entries = [];
+        for (let i = 0; i < 3; i++) if (kw[i] > 0) entries.push([kb[i], kw[i] * scale]);
+        for (const [k, w] of kept2) entries.push([k, w]);
+        const tot = entries.reduce((a, x) => a + x[1], 0) || 1;
+        for (let c = 0; c < 4; c++) { m.jnt[v * 4 + c] = 0; m.wgt[v * 4 + c] = 0; }
+        entries.slice(0, 4).forEach(([k, w], c) => { m.jnt[v * 4 + c] = k; m.wgt[v * 4 + c] = w / tot; });
+        let toBone = -1, toW = -1;
+        for (let i = 0; i < 3; i++) if (kw[i] > toW) { toW = kw[i]; toBone = kb[i]; }
+        const tk = (fromBone >= 0 ? sc.nodes[sc.joints[fromBone]].name : 'thân') + '→' + (toBone >= 0 ? sc.nodes[sc.joints[toBone]].name : '?');
+        trans.set(tk, (trans.get(tk) || 0) + 1);
+        removedSum += sv.wT; fixed++; nSide++;
+      }
+      perSide[side] = nSide;
+    }
+    if (fixed) { sc.extra = Object.assign({}, sc.extra); delete sc.extra.gltf; }
+    const top = [...trans.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => k + ' ×' + n).join(' · ');
+    return { ok: fixed > 0, fixed, perSide, removedSum: +removedSum.toFixed(1),
+      detail: fixed ? ('Tay áo: đã gán lại ' + fixed + ' đỉnh (trái ' + (perSide.L || 0) + ' · phải ' + (perSide.R || 0) + ') — weight thân đã gỡ tổng ' + removedSum.toFixed(1) + ' → 0, weight tay theo xương gần nhất (nội suy dọc chuỗi vai→cánh tay→cẳng tay)' + (top ? ' — chuyển nhiều nhất: ' + top : '')) : 'Tay áo: không còn đỉnh nào ăn weight thân > ' + TH.sleeve.torsoWThr + ' — không cần sửa' };
+  }
+  /* Đo chức năng tay áo: giơ tay 90° bằng cách XOAY KHỚP VAI (clavicle) quanh trục
+     trước — cả chuỗi tay đi lên, đúng chuyển động giơ tay thật (vai nâng theo tay).
+     (Xoay riêng khớp cánh tay thì vai đứng yên: đỉnh tay áo trên đoạn vai không thể
+     đi theo dù weight đúng, nên không đo được.) Đo trên dải nhiễm s 0,6–1,5:
+     - dispRatio: độ dịch chuyển trung vị của đỉnh tay áo so với độ dịch chuyển của
+       khớp cánh tay (1 = theo tay hoàn toàn, 0 = dính chặt thân)
+     - lag: khoảng cách giữa vị trí thật và vị trí lý tưởng (weight = kernel tay áo)
+       — tay áo theo đúng xương tay thì lag ≈ 0.
+     Không đổi sc (pose copy + mesh weight copy). */
+  function measureSleeve(sc, opts = {}) {
+    sc = sc || currentTarget(); if (!sc) throw new Error('Chưa có rig đang nạp (S.target null)');
+    if (!hasSK() || !hasRIG() || !hasPOSE() || !RIG.restPN) throw new Error('Thiếu module SK/RIG/POSE — không đo được tay áo');
+    const reg = sleeveRegion(sc);
+    if (!reg) throw new Error('Không xác định được chuỗi xương tay — không đo được tay áo');
+    const R = SK.roles(sc), W = W_of(sc), F = POSE.frontOf(sc);
+    const out = { sides: {} };
+    for (const side of (opts.side ? [opts.side] : ['L', 'R'])) {
+      const ch = armChain(sc, side);
+      // chọn chiều xoay cho bàn tay đi lên
+      const tryAng = ang => { const q = POSE.fromRest(sc); POSE.rotateWorld(q, ch[0], F, ang); return POSE.world(q)[ch[3]][13]; };
+      const ang = tryAng(Math.PI / 2) > tryAng(-Math.PI / 2) ? Math.PI / 2 : -Math.PI / 2;
+      const p = POSE.fromRest(sc);
+      POSE.rotateWorld(p, ch[0], F, ang);
+      const Wp = POSE.world(p);
+      const band = reg[side].filter(x => x.s >= TH.sleeve.sMin && x.s <= 1.5);
+      const withT = reg[side].filter(x => x.wT > TH.sleeve.torsoWThr);
+      const jointDisp = M.dist(P_of(Wp, ch[1]), P_of(W, ch[1]));
+      const disps = [], lags = [];
+      // mesh tạm với weight lý tưởng (kernel) — không đụng sc
+      const tmp = sc.meshes.map(m => ({ pos: m.pos, jnt: Uint16Array.from(m.jnt), wgt: Float32Array.from(m.wgt) }));
+      const kb = ch.slice(0, 3).map(j => sc.joints.indexOf(j));
+      const torsoK = new Set(torsoJoints(sc).map(j => sc.joints.indexOf(j)).filter(k => k >= 0));
+      const chainKs = new Set(ch.map(j => sc.joints.indexOf(j)));
+      for (const sv of band) {
+        const m = sc.meshes[sv.mi];
+        const kept = []; let keptSum = 0;
+        for (let c = 0; c < 4; c++) { const w = m.wgt[sv.v * 4 + c]; if (w <= 0) continue; const k = m.jnt[sv.v * 4 + c];
+          if (torsoK.has(k) || chainKs.has(k)) continue; kept.push([k, w]); keptSum += w; }
+        const kw = sleeveKernel(sv.s), kSum = kw[0] + kw[1] + kw[2] || 1;
+        const nKernel = kw.filter(x => x > 0).length;
+        kept.sort((a, b) => b[1] - a[1]);
+        const kept2 = kept.slice(0, Math.max(0, 4 - nKernel));
+        const keptSum2 = kept2.reduce((a, x) => a + x[1], 0);
+        const scale = (1 - keptSum2) / kSum;
+        const tm = tmp[sv.mi];
+        for (let c = 0; c < 4; c++) { tm.jnt[sv.v * 4 + c] = 0; tm.wgt[sv.v * 4 + c] = 0; }
+        const entries = [];
+        for (let i = 0; i < 3; i++) if (kw[i] > 0) entries.push([kb[i], kw[i] * scale]);
+        for (const [k, w] of kept2) entries.push([k, w]);
+        const tot = entries.reduce((a, x) => a + x[1], 0) || 1;
+        entries.slice(0, 4).forEach(([k, w], c) => { tm.jnt[sv.v * 4 + c] = k; tm.wgt[sv.v * 4 + c] = w / tot; });
+      }
+      for (let mi = 0; mi < sc.meshes.length; mi++) {
+        const m = sc.meshes[mi];
+        const { P } = RIG.restPN(sc, m);
+        const posed = SK.skinPositions(sc, m, Wp);
+        const ideal = SK.skinPositions(sc, tmp[mi], Wp);
+        for (const sv of band.filter(x => x.mi === mi)) {
+          const rp = [P[sv.v * 3], P[sv.v * 3 + 1], P[sv.v * 3 + 2]];
+          const pp = [posed[sv.v * 3], posed[sv.v * 3 + 1], posed[sv.v * 3 + 2]];
+          const ip = [ideal[sv.v * 3], ideal[sv.v * 3 + 1], ideal[sv.v * 3 + 2]];
+          disps.push(M.dist(pp, rp));
+          lags.push(M.dist(pp, ip));
+        }
+      }
+      const med = a => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+      const p90 = a => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(s.length * 0.9))]; };
+      out.sides[side] = { nSleeve: reg[side].length, nBand: band.length, nWithTorsoW: withT.length,
+        jointDispMm: +(jointDisp * 1000).toFixed(1),
+        dispMedianMm: +(med(disps) * 1000).toFixed(1),
+        dispRatio: jointDisp > 1e-9 ? +(med(disps) / jointDisp).toFixed(2) : 0,
+        lagMedianMm: +(med(lags) * 1000).toFixed(1), lagP90Mm: +(p90(lags) * 1000).toFixed(1) };
+    }
+    out.summary = Object.entries(out.sides).map(([s, x]) => 'tay áo ' + (s === 'L' ? 'trái' : 'phải') + ': ' + x.nWithTorsoW + '/' + x.nSleeve + ' đỉnh ăn weight thân · tay giơ 90° thì tay áo dịch chuyển ' + x.dispMedianMm + ' mm (tỉ lệ theo tay ' + x.dispRatio + ') · lag so với lý tưởng ' + x.lagMedianMm + ' mm').join(' — ');
+    return out;
+  }
 
   /* ================= PHÁT HIỆN ================= */
   function detect(sc) {
@@ -208,6 +404,25 @@ const AIFIX = (() => {
         }
       } catch (e) { /* PARTS.leaks lỗi trên rig lạ: bỏ qua loại này, không chặn các loại khác */ }
     }
+    /* --- (7) tay áo dính thân: đỉnh tay áo ăn weight xương thân (Đội T, v8) --- */
+    if (hasRIG() && RIG.restPN && sc.meshes.length) {
+      try {
+        const reg = sleeveRegion(sc);
+        if (reg) for (const side of ['L', 'R']) {
+          const bad = reg[side].filter(x => x.wT > TH.sleeve.torsoWThr);
+          if (!bad.length) continue;
+          const sumT = bad.reduce((a, x) => a + x.wT, 0);
+          const maxT = Math.max(...bad.map(x => x.wT));
+          push({ id: 'sleeve:' + side, type: 'sleeve', joint: null, name: side === 'L' ? 'Tay áo trái' : 'Tay áo phải', role: null,
+            sev: bad.length >= TH.sleeve.failCount ? 'FAIL' : 'WARN', value: bad.length,
+            valueText: bad.length + ' / ' + reg[side].length + ' đỉnh tay áo',
+            threshold: 'ngưỡng WARN ≥ 1 đỉnh · FAIL ≥ ' + TH.sleeve.failCount + ' đỉnh ăn weight thân (> ' + TH.sleeve.torsoWThr + ')',
+            detail: 'Tay áo ' + (side === 'L' ? 'trái' : 'phải') + ': ' + bad.length + '/' + reg[side].length + ' đỉnh tay áo còn ăn weight xương thân (tổng ' + sumT.toFixed(1) + ', trung bình ' + (sumT / bad.length).toFixed(2) + '/đỉnh, cao nhất ' + maxT.toFixed(2) + ') — tay giơ/xoay thì tay áo bị thân giữ lại, dính sát/lẫn vào thân',
+            fixLabel: 'Gán lại weight tay áo theo xương tay gần nhất (nội suy dọc chuỗi vai→cánh tay→cẳng tay), weight thân → 0',
+            data: { side } });
+        }
+      } catch (e) { /* vùng tay áo lỗi trên rig lạ: bỏ qua loại này, không chặn các loại khác */ }
+    }
     const counts = {}; for (const t of Object.keys(TYPE_VI)) counts[t] = issues.filter(i => i.type === t).length;
     const fail = issues.filter(i => i.sev === 'FAIL').length, warn = issues.filter(i => i.sev === 'WARN').length;
     const res = { sc, H, at: Date.now(), issues, counts, fail, warn,
@@ -332,6 +547,11 @@ const AIFIX = (() => {
       const before = PARTS.leaks(sc).count, fixed = PARTS.fixLeaks(sc, 0.02), after = PARTS.leaks(sc).count;
       return { changed: fixed > 0, detail: 'Weight rò: ' + before + ' đỉnh → ' + after + ' đỉnh (đã chuyển ' + fixed + ' đỉnh về xương đúng vùng, chuẩn hoá lại tổng weight = 1)' };
     }
+    if (iss.type === 'sleeve') {
+      // như leak: 1 lần sửa xử lý cả 2 bên tay áo (fixSleeveWeights quét hết vùng tay áo)
+      const r = fixSleeveWeights(sc, {});
+      return { changed: r.fixed > 0, detail: r.detail };
+    }
     if (iss.type === 'missing') {
       return { changed: false, detail: 'Không tự bịa xương. ' + (iss.suggestion || '') };
     }
@@ -366,6 +586,8 @@ const AIFIX = (() => {
     const doPass = list => { for (const iss of list) {
       // lỗi leak: chỉ sửa 1 lần cho mọi nhóm (fixLeaks sửa hết); các nhóm sau sẽ tự hết
       if (iss.type === 'leak' && results.some(r => r.type === 'leak' && r.ok)) { results.push({ ok: true, id: iss.id, type: 'leak', joint: iss.name, before: iss.valueText, after: 'đã hết (0)', detail: 'Đã sửa chung cùng các nhóm rò khác', fixed: true }); continue; }
+      // lỗi tay áo: fixSleeveWeights sửa cả 2 bên trong 1 lần; bên sau sẽ tự hết
+      if (iss.type === 'sleeve' && results.some(r => r.type === 'sleeve' && r.ok)) { results.push({ ok: true, id: iss.id, type: 'sleeve', joint: iss.name, before: iss.valueText, after: 'đã hết (0)', detail: 'Đã sửa chung cùng tay áo bên kia', fixed: true }); continue; }
       try { const r = applyFix(sc, iss); results.push({ ok: r.changed, id: iss.id, type: iss.type, joint: iss.name, before: iss.valueText, after: '—', detail: r.detail, fixed: r.changed }); }
       catch (e) { results.push({ ok: false, id: iss.id, type: iss.type, joint: iss.name, before: iss.valueText, after: iss.valueText, detail: 'Sửa thất bại: ' + e.message, fixed: false }); } } };
     // Lượt 1: sửa chuỗi đứt trước — đo xoắn/trục qua chuỗi đứt sẽ sai (triệu chứng, không phải lỗi gốc).
@@ -402,7 +624,7 @@ const AIFIX = (() => {
   function report() {
     const d = _last; if (!d) return 'Chưa chạy phát hiện lỗi. Bấm "Phát hiện lỗi rig".';
     const lines = ['BÁO CÁO SỬA LỖI AUTO-RIG — ' + (d.sc ? d.sc.name : '?') + ' · ' + d.summary + ' · điểm rig ' + d.score + '/100',
-      'Ngưỡng: lệch trục WARN 8°/2%H · FAIL 15°/4%H · roll WARN 15° · FAIL 30° · xoắn WARN 25° · FAIL 45° (ARMS) · khe chuỗi 35%H · rò weight FAIL ≥100 đỉnh'];
+      'Ngưỡng: lệch trục WARN 8°/2%H · FAIL 15°/4%H · roll WARN 15° · FAIL 30° · xoắn WARN 25° · FAIL 45° (ARMS) · khe chuỗi 35%H · rò weight FAIL ≥100 đỉnh · tay áo FAIL ≥100 đỉnh ăn weight thân (> 0,02)']; 
     for (const t of Object.keys(TYPE_VI)) { const list = d.issues.filter(i => i.type === t); if (!list.length) continue;
       lines.push('— ' + TYPE_VI[t] + ' (' + list.length + '):');
       for (const i of list) lines.push('  · [' + i.sev + '] ' + i.detail + ' — ' + (i.fixable ? i.fixLabel : (i.suggestion || 'không tự sửa'))); }
@@ -480,6 +702,7 @@ const AIFIX = (() => {
   }
 
   const api = { TH, TYPE_VI, ROLE_PRESET, ROLE_VI, detect, fixOne, fixAll, undo, runChecks, report, selfCheck, injectFaults,
+    fixSleeveWeights, sleeveRegion, measureSleeve,
     get last() { return _last; }, get undoDepth() { return _undo.length; },
     get before() { return _before; }, get after() { return _after; } };
   if (typeof window !== 'undefined' && window.BVHAPP) window.BVHAPP.AIFIX = api;

@@ -10,11 +10,15 @@
   sec.innerHTML = `<summary>Sửa lỗi hòa thượng (MONKFIX)</summary><div>
     <div class="note">Chỉ áp cho rig hòa thượng mẫu (33 khớp mixamorig + áo dài + clip ToanPhongCuoc_FBX).
     Sửa trong bộ nhớ sau pipeline ARMS.fixAll: đẩy tay khỏi thân, gỡ xoắn cổ tay, làm mượt tay,
-    gỡ rò weight + đối xứng hoá weight váy áo. Bản gốc giữ nguyên để hoàn tác / so sánh.</div>
+    gỡ rò weight + đối xứng hoá weight váy áo, sửa weight râu (râu theo đầu, không bị cổ kéo).
+    Bản gốc giữ nguyên để hoàn tác / so sánh.</div>
     <div class="row"><label><input type="checkbox" id="mfAuto"> Tự áp khi nạp hòa thượng</label></div>
     <div class="btns"><button class="btn sec" id="mfMeasure">Đo trước / sau (nhóm O/H/P)</button>
     <button class="btn ok" id="mfApply">Áp bản sửa hòa thượng</button>
     <button class="btn sec" id="mfUndo">↶ Hoàn tác sửa</button></div>
+    <div class="btns"><button class="btn sec" id="mfBeard">Sửa weight râu (theo đầu)</button>
+    <button class="btn sec" id="mfBeardUndo">↶ Hoàn tác râu</button>
+    <button class="btn sec" id="mfBeardMeasure">Đo râu (weight + lệch xoay cổ/đầu)</button></div>
     <div class="btns"><button class="btn sec" id="mfPushFrame">Đẩy tay khỏi thân ở frame hiện tại (mềm)</button>
     <button class="btn sec" id="mfShots">Chụp trước / sau (frame xuyên nặng nhất)</button>
     <button class="btn sec" id="mfSelf">Tự kiểm MONKFIX</button></div>
@@ -25,7 +29,9 @@
   const fmt = m => m && m.ok ? `ToanPhongCuoc_FBX · pen tay L <b>${m.penL}%</b> / R <b>${m.penR}%</b> (ngưỡng 3%) · xoắn max <b>${m.twistMax}°</b> (ngưỡng WARN 25°) · rung max <b>${m.jitterMax} mm</b> (${A.esc(m.jitterClip || '')}, ngưỡng WARN 8 mm)<br>` +
     `Nhóm O: ${m.scoreO.pass} đạt / ${m.scoreO.warn} cảnh báo / ${m.scoreO.fail} lỗi · điểm ${m.scoreO.score}<br>` +
     `Rò weight: <b>${m.leaks}</b> đỉnh · weight chân L/R: <b>${m.legShareL}% / ${m.legShareR}%</b> (lệch ${(m.asym * 100).toFixed(1)}%, ngưỡng WARN 3%)` : 'không phải hòa thượng mẫu' + (m ? ': ' + A.esc(m.reason || '') : '');
-  const busy = b => { for (const id of ['mfMeasure', 'mfApply', 'mfUndo', 'mfShots', 'mfSelf']) { const e = $(id); if (e) e.disabled = b; } };
+  const busy = b => { for (const id of ['mfMeasure', 'mfApply', 'mfUndo', 'mfShots', 'mfSelf', 'mfBeard', 'mfBeardUndo', 'mfBeardMeasure']) { const e = $(id); if (e) e.disabled = b; } };
+  const fmtBeard = m => m && m.ok ? `Râu: <b>${m.n}</b> đỉnh (lõi ${m.core} · feather ${m.feather}) · weight Neck max <b>${m.maxNeck}</b> (lõi ${m.maxNeckCore}) · Head TB <b>${m.avgHeadW}</b><br>` +
+    `Xoay cổ ±30°: lệch lõi max <b>${m.rot['neckYaw+30'].coreMaxMm} / ${m.rot['neckYaw-30'].coreMaxMm} mm</b> (TB ${m.rot['neckYaw+30'].coreMeanMm} mm) · Xoay đầu ±30°: lệch lõi max <b>${m.rot['headYaw+30'].coreMaxMm} / ${m.rot['headYaw-30'].coreMaxMm} mm</b> (ngưỡng 2 mm)` : 'không đo được râu' + (m ? ': ' + A.esc(m.reason || '') : '');
   const tick = () => new Promise(r => setTimeout(r, 30));
   $('mfMeasure').onclick = async () => { const sc = TS(); if (!sc) return out('Chưa có rig đích.');
     busy(true); out('Đang đo bằng đúng thước nhóm O/H/P…'); await tick();
@@ -41,7 +47,8 @@
       out(`<b>Đã áp bản sửa (${r.ms} ms)</b> — pen L ${b.penL}% → <b>${a.penL}%</b> · pen R ${b.penR}% → <b>${a.penR}%</b> (ngưỡng 3%)<br>` +
         `Xoắn max ${b.twistMax}° → <b>${a.twistMax}°</b> · rung max ${b.jitterMax} mm → <b>${a.jitterMax} mm</b><br>` +
         `Nhóm O: FAIL ${b.scoreO.fail} → <b>${a.scoreO.fail}</b> · WARN ${b.scoreO.warn} → ${a.scoreO.warn} · điểm ${b.scoreO.score} → <b>${a.scoreO.score}</b><br>` +
-        `Rò weight ${b.leaks} → <b>${a.leaks}</b> đỉnh (gỡ ${r.weights.leaksFixed}, váy trên gối theo hông ${r.weights.skirtFixed} đỉnh) · chân L/R ${b.legShareL}%/${b.legShareR}% → <b>${a.legShareL}%/${a.legShareR}%</b>`);
+        `Rò weight ${b.leaks} → <b>${a.leaks}</b> đỉnh (gỡ ${r.weights.leaksFixed}, váy trên gối theo hông ${r.weights.skirtFixed} đỉnh) · chân L/R ${b.legShareL}%/${b.legShareR}% → <b>${a.legShareL}%/${a.legShareR}%</b><br>` +
+        (r.beard && r.beard.ok && r.beard.after ? `Râu: ${r.beard.after.n} đỉnh (lõi ${r.beard.after.core}) · max Neck lõi ${r.beard.before.maxNeckCore} → <b>${r.beard.after.maxNeckCore}</b> · xoay cổ 30° lệch lõi max ${r.beard.before.rot['neckYaw+30'].coreMaxMm} mm → <b>${r.beard.after.rot['neckYaw+30'].coreMaxMm} mm</b>` : 'Râu: chưa sửa (xem nút “Sửa weight râu”).'));
       A.log(`MONKFIX: pen ${b.penL}% → ${a.penL}%, xoắn ${b.twistMax}° → ${a.twistMax}°, rò ${b.leaks} → ${a.leaks}`);
     } catch (e) { out('Lỗi khi áp bản sửa: ' + A.esc(e.message)); } busy(false); };
   $('mfUndo').onclick = async () => { const sc = TS(); if (!sc) return out('Chưa có rig đích.');
@@ -50,6 +57,25 @@
     S.clips = sc.anims.slice(); A.renderClips && A.renderClips(); for (const f of S.onTarget || []) try { f(sc); } catch (e) {}
     out(`Đã hoàn tác — khôi phục clip + weight gốc. Đo lại: pen L <b>${u.measure.penL}%</b> / R <b>${u.measure.penR}%</b> · rò <b>${u.measure.leaks}</b> đỉnh · chân L/R <b>${u.measure.legShareL}%/${u.measure.legShareR}%</b>.`);
     A.log('MONKFIX: đã hoàn tác về bản gốc'); busy(false); };
+  const fmtBeardShort = (b, a) => `Râu: ${a.n} đỉnh (lõi ${a.core} · feather ${a.feather}) · max Neck lõi ${b.maxNeckCore} → <b>${a.maxNeckCore}</b> (toàn vùng ${b.maxNeck} → ${a.maxNeck}) · Head TB ${b.avgHeadW} → <b>${a.avgHeadW}</b><br>` +
+    `Xoay cổ +30°: lệch lõi max ${b.rot['neckYaw+30'].coreMaxMm} mm → <b>${a.rot['neckYaw+30'].coreMaxMm} mm</b> (TB ${b.rot['neckYaw+30'].coreMeanMm} → ${a.rot['neckYaw+30'].coreMeanMm} mm) · Xoay đầu +30°: lệch lõi max ${b.rot['headYaw+30'].coreMaxMm} mm → <b>${a.rot['headYaw+30'].coreMaxMm} mm</b> (ngưỡng 2 mm)`;
+  $('mfBeard').onclick = async () => { const sc = TS(); if (!sc) return out('Chưa có rig đích.');
+    const chk = MONKFIX.isMonk(sc); if (!chk.ok) return out('Không áp: ' + A.esc(chk.reason));
+    busy(true); out('Đang sửa weight râu (lõi → 100% Head, biên làm mượt)…'); await tick();
+    try { const r = MONKFIX.fixBeardWeights(sc); if (!r.ok) { out('Không sửa được: ' + A.esc(r.reason)); busy(false); return; }
+      for (const f of S.onTarget || []) try { f(sc); } catch (e) {}
+      out(`<b>Đã sửa weight râu</b><br>${fmtBeardShort(r.before, r.after)}`);
+      A.log(`MONKFIX râu: max Neck lõi ${r.before.maxNeckCore} → ${r.after.maxNeckCore}, lệch cổ 30° ${r.before.rot['neckYaw+30'].coreMaxMm} → ${r.after.rot['neckYaw+30'].coreMaxMm} mm`);
+    } catch (e) { out('Lỗi khi sửa râu: ' + A.esc(e.message)); } busy(false); };
+  $('mfBeardUndo').onclick = async () => { const sc = TS(); if (!sc) return out('Chưa có rig đích.');
+    busy(true); await tick(); const u = MONKFIX.undoBeardWeights(sc);
+    if (!u.ok) { out(A.esc(u.reason)); busy(false); return; }
+    for (const f of S.onTarget || []) try { f(sc); } catch (e) {}
+    out(`Đã hoàn tác râu — khôi phục wgt/jnt gốc. Đo lại:<br>${fmtBeard(u.measure)}`);
+    A.log('MONKFIX: đã hoàn tác râu'); busy(false); };
+  $('mfBeardMeasure').onclick = async () => { const sc = TS(); if (!sc) return out('Chưa có rig đích.');
+    busy(true); out('Đang đo râu (weight + lệch khi xoay cổ/đầu)…'); await tick();
+    try { const m = MONKFIX.measureBeard(sc); out(fmtBeard(m)); } catch (e) { out('Đo râu lỗi: ' + A.esc(e.message)); } busy(false); };
   $('mfAuto').onchange = async e => { const sc = TS();
     if (e.target.checked && sc && MONKFIX.isMonk(sc).ok && !MONKFIX.isApplied(sc)) { out('Tự áp: đang áp bản sửa…'); await tick(); MONKFIX.applyFix(sc); out('Đã tự áp bản sửa cho hòa thượng vừa nạp.'); }
     else out(e.target.checked ? 'Đã bật tự áp khi nạp hòa thượng.' : 'Đã tắt tự áp (bản sửa đã áp vẫn giữ nguyên cho tới khi hoàn tác).'); };

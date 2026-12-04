@@ -25,6 +25,12 @@
      mới dựng scene; cancel() huỷ ghost. Hoàn tác: khôi phục đúng scene cũ (đổi
      target về scene trước khi gen) — stack riêng của module, không đụng RIGVIEW.
    • KHÔNG chạm DOM, KHÔNG tự chạy lúc tải trang. Giao diện ở 57_ui_skelai.js.
+   v8 (đội F): snap tay loại điểm capsule thân + ngưỡng 3% H; đẩy tay ra khỏi thân
+   (clearance ≥ 10 mm, ghi pushedMm; đẩy > 5% H → hạ tin cậy); thẳng trục chân
+   (gối lên đường hông–cổ chân, chệch trước 7,5 mm; cổ chân dưới gối; bàn chân +Z);
+   áo dài không snap chân theo mặt áo, bàn chân ở mép áo; hiệu chuẩn chibi (≤ 6,5
+   đầu: vai/tay từ số đo thật); kiểm gương soi bên tốt khi snap lệch gấp > 2 lần;
+   API đo chung SKELAI.measurePlacement + cổng chốt commit(sc, {forceLow}) + res.jointErrors.
    =================================================================================== */
 const SKELAI = (() => {
   const VERSION = '1.0.0';
@@ -151,22 +157,49 @@ const SKELAI = (() => {
   /* ================= 2 · ĐẶT KHỚP (layout + snap tâm tiết diện + đối xứng) ================= */
   /* tâm tiết diện chi: trung bình điểm mẫu trong lát cắt ngang qua khớp (giữ cao độ
      dọc trục xương, chỉ dời ngang vào tâm — mẫu RIGVIEW.centerJoint). */
-  function snapToSection(pts, pos, axis, len, H) {
+  function snapToSection(pts, pos, axis, len, H, opts = {}) {
+    const maxDist = opts.maxDist != null ? opts.maxDist : 0.05 * H;
+    const cap = opts.excludeCapsule || null;
     const alongMax = Math.max(0.35 * len, 0.04 * H), latMax = Math.max(0.6 * len, 0.1 * H);
     let sx = 0, sy = 0, sz = 0, n = 0;
     for (const q of pts) { const rel = [q[0] - pos[0], q[1] - pos[1], q[2] - pos[2]];
       const along = rel[0] * axis[0] + rel[1] * axis[1] + rel[2] * axis[2];
       if (Math.abs(along) > alongMax) continue;
       const lat = Math.hypot(rel[0] - axis[0] * along, rel[1] - axis[1] * along, rel[2] - axis[2] * along);
-      if (lat > latMax) continue; sx += q[0]; sy += q[1]; sz += q[2]; n++; }
+      if (lat > latMax) continue;
+      if (cap && segDist(q, cap.a, cap.b) < cap.r) continue;   // v8: điểm thân/áo trong capsule → bỏ khỏi tâm lát
+      sx += q[0]; sy += q[1]; sz += q[2]; n++; }
     if (n < 8) return { ok: false, n, dist: 0 };
     const c = [sx / n, sy / n, sz / n];
     const off = [c[0] - pos[0], c[1] - pos[1], c[2] - pos[2]];
     const alongOff = off[0] * axis[0] + off[1] * axis[1] + off[2] * axis[2];
     const target = [pos[0] + off[0] - axis[0] * alongOff, pos[1] + off[1] - axis[1] * alongOff, pos[2] + off[2] - axis[2] * alongOff];
     const dist = Math.hypot(target[0] - pos[0], target[1] - pos[1], target[2] - pos[2]);
-    if (dist > 0.05 * H) return { ok: false, n, dist, reason: 'tâm tiết diện lệch quá xa (>5% chiều cao) — giữ vị trí layout' };
+    if (dist > maxDist) return { ok: false, n, dist, reason: 'tâm tiết diện lệch quá xa (>' + (maxDist / H * 100).toFixed(0) + '% chiều cao) — giữ vị trí layout' };
     return { ok: true, target, n, dist };
+  }
+  /* khoảng cách điểm–đoạn thẳng (dùng chung: snap loại capsule, đẩy tay, measurePlacement) */
+  const segDist = (p, a, b) => { const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1] + (p[2] - a[2]) * ab[2]) / ((ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2]) || 1e-12)));
+    return Math.hypot(p[0] - (a[0] + ab[0] * t), p[1] - (a[1] + ab[1] * t), p[2] - (a[2] + ab[2] * t)); };
+  const segClosest = (p, a, b) => { const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1] + (p[2] - a[2]) * ab[2]) / ((ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2]) || 1e-12)));
+    return [a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t]; };
+  /* khớp tay/cẳng tay: snap ngưỡng 3% H + loại điểm capsule thân; khớp chân: áo dài thì không snap */
+  const HAND_SNAP = ['LeftForeArm', 'RightForeArm', 'LeftHand', 'RightHand'];
+  const LEG_JOINTS = ['LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'LeftFoot', 'RightFoot'];
+  /* tập chặn cổng chốt: khớp tay/chân tin cậy < 50% mà user chưa xác nhận → chặn commit */
+  const BLOCK_PARTS = new Set(['Shoulders', 'Arms', 'Elbows', 'Wrists', 'Hands', 'Pelvis', 'Legs', 'Knees', 'Ankles', 'Feet']);
+  function blockingLow(plan, forceLow) {
+    const force = new Set((forceLow || []).map(String));
+    const blocked = [], warned = [];
+    for (const [name, conf] of Object.entries(plan.jointConf || {})) {
+      if (conf >= LOW_THR || force.has(name)) continue;
+      let part = JOINT_PART[name];
+      if (!part) part = FINGER_PART.test(name) ? 'Fingers' : 'Torso';
+      (BLOCK_PARTS.has(part) ? blocked : warned).push({ name, conf, part });
+    }
+    return { blocked, warned };
   }
   const SNAP_JOINTS = ['LeftShoulder', 'RightShoulder', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm',
     'LeftHand', 'RightHand', 'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'LeftFoot', 'RightFoot'];
@@ -174,6 +207,74 @@ const SKELAI = (() => {
     ['LeftHand', 'RightHand'], ['LeftUpLeg', 'RightUpLeg'], ['LeftLeg', 'RightLeg'], ['LeftFoot', 'RightFoot'],
     ['LeftToeBase', 'RightToeBase'], ['LeftToe_End', 'RightToe_End']];
   for (const f of ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky']) for (let i = 1; i <= 4; i++) SYM_PAIRS.push(['LeftHand' + f + i, 'RightHand' + f + i]);
+
+  /* ================= 2a · ĐO VỊ TRÍ KHỚP (API chung, hợp đồng cố định đội F/H/I) =================
+     SKELAI.measurePlacement(sc, positions): positions = Map tên canon → [x,y,z] (world, cùng
+     hệ với mesh của sc). Trả {ok, H, handBody, legAxis, jointSurface, notes}.
+     Capsule thân: trục Hips→Neck (lấy từ positions), bán kính torsoHalf đo từ mesh + 10 mm.
+     Ngưỡng: tay clearance OK ≥ 10 mm (FAIL < 0 = trong capsule, WARN 0–10 mm);
+     gối lệch đường hông–cổ chân OK ≤ 15 mm (FAIL > 25 mm, WARN 15–25 mm);
+     cổ chân |Δx| vs gối OK ≤ 15 mm (FAIL > 25 mm, WARN 15–25 mm);
+     bàn chân hướng trước trong ±30° so với +Z; gối không lùi sau đường thẳng quá 5 mm.
+     Mọi khoảng cách mm, H mét. Trả SỐ THÔ (không làm tròn) để đo độc lập khớp ≤ 0,1 mm. */
+  function measurePlacement(sc, positions) {
+    const empty = { ok: false, H: 0, handBody: [], legAxis: [], jointSurface: [], notes: [] };
+    if (!sc || !sc.meshes || !sc.meshes.length) return { ...empty, notes: ['chưa có mesh để đo'] };
+    if (!hasRIG()) return { ...empty, notes: ['thiếu module RIG'] };
+    const pos = positions instanceof Map ? positions : new Map(Object.entries(positions || {}));
+    const hips = pos.get('Hips'), neck = pos.get('Neck');
+    if (!hips || !neck) return { ...empty, notes: ['thiếu vị trí Hips/Neck trong positions'] };
+    let an; try { an = RIG.analyze(sc); } catch (e) { return { ...empty, notes: ['không đo được mesh: ' + e.message] }; }
+    const H = an.info.H, capR = an.info.torsoHalf + 0.01;
+    const pts = RIG.samplePoints(sc, 16000);
+    const notes = [];
+    const handBody = [];
+    for (const [side, hand, tip] of [['L', 'LeftHand', 'LeftHandEnd'], ['R', 'RightHand', 'RightHandEnd']]) {
+      for (const jn of [hand, tip]) { const p = pos.get(jn); if (!p) continue;
+        const clearanceMm = (segDist(p, hips, neck) - capR) * 1000;
+        handBody.push({ side, joint: jn, clearanceMm, inside: clearanceMm < 0 });
+        if (clearanceMm < 0) notes.push(jn + ' trong capsule thân (clearance ' + clearanceMm.toFixed(1) + ' mm)');
+        else if (clearanceMm < 10) notes.push(jn + ' sát thân (clearance ' + clearanceMm.toFixed(1) + ' mm < 10 mm)'); } }
+    const legAxis = [];
+    for (const [side, hipN, kneeN, ankN, toeN] of [['L', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase'], ['R', 'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase']]) {
+      const h = pos.get(hipN), k = pos.get(kneeN), a = pos.get(ankN), t = pos.get(toeN);
+      if (!h || !k || !a) continue;
+      const dx = a[0] - h[0], dy = a[1] - h[1], L2 = dx * dx + dy * dy;
+      const tt = L2 > 0 ? ((k[0] - h[0]) * dx + (k[1] - h[1]) * dy) / L2 : 0;
+      const px = h[0] + tt * dx, py = h[1] + tt * dy;
+      const dev = Math.hypot(k[0] - px, k[1] - py);
+      const zLine = h[2] + tt * (a[2] - h[2]);
+      const ankleDxMm = Math.abs(a[0] - k[0]) * 1000;
+      let footFwdDeg = null;
+      if (t) footFwdDeg = Math.atan2(t[0] - a[0], t[2] - a[2]) * 180 / Math.PI;
+      const e = { side, kneeDevMm: dev * 1000, kneeDevDeg: Math.atan2(dev, Math.max(M.dist(h, a), 1e-6)) * 180 / Math.PI,
+        ankleDxMm, footFwdDeg, kneeFwdMm: (k[2] - zLine) * 1000 };
+      legAxis.push(e);
+      if (e.kneeDevMm > 25) notes.push('gối ' + side + ' lệch trục chân ' + e.kneeDevMm.toFixed(1) + ' mm (> 25 mm)');
+      else if (e.kneeDevMm > 15) notes.push('gối ' + side + ' lệch trục chân ' + e.kneeDevMm.toFixed(1) + ' mm (15–25 mm)');
+      if (e.ankleDxMm > 25) notes.push('cổ chân ' + side + ' lệch khỏi gối ' + e.ankleDxMm.toFixed(1) + ' mm (> 25 mm)');
+      else if (e.ankleDxMm > 15) notes.push('cổ chân ' + side + ' lệch khỏi gối ' + e.ankleDxMm.toFixed(1) + ' mm (15–25 mm)');
+      if (e.kneeFwdMm < -5) notes.push('gối ' + side + ' lùi sau đường hông–cổ chân ' + (-e.kneeFwdMm).toFixed(1) + ' mm (> 5 mm)');
+      if (footFwdDeg != null && Math.abs(footFwdDeg) > 30) notes.push('bàn chân ' + side + ' xoay ' + footFwdDeg.toFixed(1) + '° khỏi +Z (> 30°)');
+    }
+    /* khoảng cách từng khớp tới mặt mesh (điểm mẫu gần nhất, lưới ô 2% H, mở rộng tới 5 ô) */
+    const jointSurface = [];
+    const cell = 0.02 * H, grid = new Map();
+    const gkey = (x, y, z) => Math.floor(x / cell) + ',' + Math.floor(y / cell) + ',' + Math.floor(z / cell);
+    pts.forEach((q, i) => { const k = gkey(q[0], q[1], q[2]); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); });
+    for (const [n, p] of pos) {
+      const g = [Math.floor(p[0] / cell), Math.floor(p[1] / cell), Math.floor(p[2] / cell)];
+      let best = Infinity;
+      for (let R = 1; R <= 5 && !Number.isFinite(best); R++) {
+        for (let dx = -R; dx <= R; dx++) for (let dy = -R; dy <= R; dy++) for (let dz = -R; dz <= R; dz++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz)) !== R) continue;
+          const L = grid.get((g[0] + dx) + ',' + (g[1] + dy) + ',' + (g[2] + dz)); if (!L) continue;
+          for (const i of L) best = Math.min(best, M.dist(p, pts[i])); }
+      }
+      jointSurface.push({ name: n, distMm: Number.isFinite(best) ? best * 1000 : null });
+    }
+    return { ok: true, H, handBody, legAxis, jointSurface, notes };
+  }
 
   function planJoints(sc, opts = {}) {
     if (!hasRIG() || !hasSK()) return { ok: false, missing: ['thiếu module ' + (!hasRIG() ? 'RIG' : 'SK')] };
@@ -192,21 +293,57 @@ const SKELAI = (() => {
     else if (presetReq === 'mixamo') { preset = 'mixamo'; presetHow = 'người dùng chọn Mixamo'; }
     else if (hasRC() && typeof RIGCHECK.detectRigType === 'function' && sc.joints && sc.joints.length) {
       try { const t = RIGCHECK.detectRigType(sc); if (t === 'tripo') { preset = 'tripo'; presetHow = 'tự nhận diện rig cũ là Tripo'; } } catch (e) { /* giữ mặc định */ } }
+    /* v8 (đội F) · HIỆU CHUẨN CHIBI: khi số đầu đo được ≤ 6,5 (đầu ≥ ~15% H) thì suy tỉ lệ
+       từ đầu đo được + H, không dùng template người thường: vai lấy đúng shHalf đo thật;
+       độ dài tay từ reach đo được nhưng kẹp để cổ tay không thể chui vào capsule thân
+       (|x tay| ≥ torsoHalf + 15 mm ở cao độ tay). Chân áo dài xử lý sau layout (mục 4). */
+    if (an.info.heads <= 6.5) {
+      p.sh = an.info.shHalf / an.info.H; p.shK = 1;
+      const ca = Math.cos((an.info.armAngle || 0) * Math.PI / 180);
+      const needArm = (an.info.torsoHalf + 0.015 - an.info.shHalf) / Math.max(ca, 0.25);
+      if (needArm > p.arm * an.info.H) p.arm = needArm / an.info.H;
+    }
     const L = RIG.layout(p);
     const pos = new Map(L.joints.map(([n, , w]) => [n, w.slice()]));
     const parOf = new Map(L.joints.map(([n, par]) => [n, par]));
     const H = an.info.H;
     const pts = RIG.samplePoints(sc, 16000);
     // snap tâm tiết diện chi cho khớp tay/chân
+    // v8: áo dài (robe) thì KHÔNG snap khớp chân theo mặt áo (áo là hình nón rỗng, gối
+    // ước lượng nằm trong lòng áo cách mặt vải > 60 mm) — giữ trục chân template từ hông;
+    // tay/cẳng tay snap ngưỡng 3% H + loại điểm trong capsule thân khỏi tâm lát.
+    const robe = !!anatomy.measures.robe;
+    const capEx = (pos.has('Hips') && pos.has('Neck')) ? { a: pos.get('Hips'), b: pos.get('Neck'), r: an.info.torsoHalf + 0.01 } : null;
     const snap = {};
     for (const name of SNAP_JOINTS) { if (!pos.has(name)) continue;
+      if (robe && LEG_JOINTS.includes(name)) { snap[name] = { n: 0, distMm: 0, applied: false, reason: 'áo dài che chân — giữ trục chân template từ hông, không snap theo mặt áo' }; continue; }
       const par = parOf.get(name), a = pos.get(name);
       const ref = par && pos.has(par) ? pos.get(par) : null;
       const axis = ref ? M.norm([a[0] - ref[0], a[1] - ref[1], a[2] - ref[2]]) : [0, 1, 0];
       const len = ref ? Math.hypot(a[0] - ref[0], a[1] - ref[1], a[2] - ref[2]) : 0.1 * H;
-      const r = snapToSection(pts, a, axis, len, H);
+      const r = HAND_SNAP.includes(name)
+        ? snapToSection(pts, a, axis, len, H, { maxDist: 0.03 * H, excludeCapsule: capEx })
+        : snapToSection(pts, a, axis, len, H);
       snap[name] = { n: r.n, distMm: +(r.dist * 1000).toFixed(1), applied: !!r.ok, reason: r.reason || '' };
       if (r.ok) pos.set(name, r.target); }
+    // v8 · KIỂM GƯƠNG: một bên snap lệch gấp > 2 lần bên kia (chênh > 2 mm) thì suy lại
+    // bên lỗi bằng cách soi gương bên tốt, thay vì trung bình cả hai về phía lỗi.
+    // (Áp dụng cả khi một bên bị từ chối snap còn bên kia snap tin cậy.)
+    { const midL = pos.has('Hips') ? pos.get('Hips')[0] : 0;
+      for (const [ln, rn] of SYM_PAIRS) {
+        if (!snap[ln] || !snap[rn] || !pos.has(ln) || !pos.has(rn)) continue;
+        if ((snap[ln].reason || '').startsWith('áo dài') || (snap[rn].reason || '').startsWith('áo dài')) continue;
+        const dL = snap[ln].distMm, dR = snap[rn].distMm;
+        let bad = null, good = null;
+        if (snap[ln].applied && snap[rn].applied && dL > 2 * dR && dL - dR > 2) { bad = ln; good = rn; }
+        else if (snap[ln].applied && snap[rn].applied && dR > 2 * dL && dR - dL > 2) { bad = rn; good = ln; }
+        else if (snap[ln].applied && !snap[rn].applied && dR > 2 * dL && dR - dL > 2) { bad = rn; good = ln; }
+        else if (snap[rn].applied && !snap[ln].applied && dL > 2 * dR && dL - dR > 2) { bad = ln; good = rn; }
+        if (!bad) continue;
+        const g = pos.get(good);
+        pos.set(bad, [2 * midL - g[0], g[1], g[2]]);
+        snap[bad] = { n: snap[good].n, distMm: snap[good].distMm, applied: true, reason: '', mirroredFrom: good };
+      } }
     // snap thân/đầu: tâm lát ngang tại cao độ khớp (chỉ dời x/z)
     for (const name of ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head']) { if (!pos.has(name)) continue;
       const a = pos.get(name); const band = pts.filter(q => Math.abs(q[1] - a[1]) <= 0.02 * H && Math.abs(q[0] - a[0]) <= 0.15 * H);
@@ -226,18 +363,97 @@ const SKELAI = (() => {
       const l = pos.get(ln), r = pos.get(rn);
       const ax = (Math.abs(l[0] - midX) + Math.abs(r[0] - midX)) / 2, y = (l[1] + r[1]) / 2, z = (l[2] + r[2]) / 2;
       pos.set(ln, [midX + ax, y, z]); pos.set(rn, [midX - ax, y, z]); }
+    /* v8 · ĐẨY TAY RA KHỎI THÂN: sau snap + cân đối xứng, bàn tay/cổ tay nào còn cách
+       capsule thân < 10 mm thì dời CHỈ khớp tay (không dời cả cánh tay) ra ngoài theo
+       phương ngang xa tâm thân cho tới clearance ≥ 10 mm; ghi snap[name].pushedMm.
+       Đẩy > 5% H thì khớp đó bị hạ tin cậy (hiệu chỉnh quá lớn, không đáng tin). */
+    const overPushed = new Set();
+    { const hipsP = pos.get('Hips'), neckP = pos.get('Neck');
+      if (hipsP && neckP) { const capR = an.info.torsoHalf + 0.01;
+        for (const side of ['Left', 'Right']) {
+          const hand = side + 'Hand', tip = side + 'HandEnd';
+          const hp = pos.get(hand); if (!hp) continue;
+          const d = segDist(hp, hipsP, neckP);
+          if (d - capR >= 0.01) continue;
+          const c = segClosest(hp, hipsP, neckP);
+          let dir = [hp[0] - c[0], 0, hp[2] - c[2]];
+          const dl = Math.hypot(dir[0], dir[2]);
+          if (dl < 1e-6) dir = [side === 'Left' ? 1 : -1, 0, 0]; else dir = [dir[0] / dl, 0, dir[2] / dl];
+          const need = capR + 0.0105 - d;   // đích clearance 10,5 mm (10 mm yêu cầu + 0,5 mm dự phòng sai số hình học khi trục thân nghiêng)
+          pos.set(hand, [hp[0] + dir[0] * need, hp[1], hp[2] + dir[2] * need]);
+          snap[hand] = { ...(snap[hand] || { n: 0, distMm: 0, applied: false, reason: '' }), pushedMm: +(need * 1000).toFixed(1) };
+          if (pos.has(tip)) { const tp = pos.get(tip);
+            pos.set(tip, [tp[0] + dir[0] * need, tp[1], tp[2] + dir[2] * need]);
+            snap[tip] = { ...(snap[tip] || { n: 0, distMm: 0, applied: false, reason: '' }), pushedMm: +(need * 1000).toFixed(1) }; }
+          if (need > 0.05 * H) { overPushed.add(hand); if (pos.has(tip)) overPushed.add(tip); }
+        } } }
+    /* v8 · THẲNG TRỤC CHÂN (mỗi chân): gối về đúng đường hông–cổ chân trên mặt phẳng
+       chính diện (x–y), giữ cao độ y, z gối = z đường thẳng + 7,5 mm (gối hơi hướng
+       về trước 5–10 mm, không bao giờ lùi sau quá 5 mm); cổ chân thẳng dưới gối
+       (|Δx| ≤ 15 mm); bàn chân hướng về trước (+Z), ngón trước cổ chân, x = x cổ chân.
+       Áo dài: chân giữ trục template từ hông; bàn chân đặt ở cao độ mép áo
+       (điểm mesh thấp nhất + 1% H), x trong biên áo, ngón hướng +Z. */
+    { const meshMinY = pts.reduce((m, q) => Math.min(m, q[1]), Infinity);
+      const robeHalfAt = y => { const xs = pts.filter(q => Math.abs(q[1] - y) <= 0.02 * H).map(q => Math.abs(q[0] - midX));
+        if (xs.length < 8) return Infinity; xs.sort((a, b) => a - b); return xs[Math.min(xs.length - 1, Math.floor(0.95 * (xs.length - 1)))]; };
+      const straightLeg = (hipN, kneeN, ankN, toeN, toeEndN) => {
+        const h = pos.get(hipN), k = pos.get(kneeN), a = pos.get(ankN);
+        if (!h || !k || !a) return;
+        // 1) gối lên đường hông–cổ chân (x–y), giữ y; 2) cổ chân về dưới gối; 3) gối lên lại đường mới
+        const projX = (hip, ank, y) => { const t = (hip[1] - y) / ((hip[1] - ank[1]) || 1e-9); return hip[0] + t * (ank[0] - hip[0]); };
+        const projZ = (hip, ank, y) => { const t = (hip[1] - y) / ((hip[1] - ank[1]) || 1e-9); return hip[2] + t * (ank[2] - hip[2]); };
+        let kx = projX(h, a, k[1]);
+        pos.set(kneeN, [kx, k[1], k[2]]);
+        const a2 = pos.get(ankN); pos.set(ankN, [kx, a2[1], a2[2]]);
+        const k2 = pos.get(kneeN), a3 = pos.get(ankN);
+        kx = projX(h, a3, k2[1]);
+        let ax = a3[0];
+        if (Math.abs(ax - kx) > 0.015 * H) ax = kx;   // cổ chân thẳng dưới gối (|Δx| ≤ 15 mm, thực tế về 0)
+        const kz = projZ(h, [ax, a3[1], a3[2]], k2[1]) + 0.0075;   // gối chệch trước 7,5 mm
+        pos.set(kneeN, [kx, k2[1], kz]);
+        pos.set(ankN, [ax, a3[1], a3[2]]);
+        // bàn chân: ngón hướng +Z, x = x cổ chân; giữ độ dài bàn chân đo được (nếu có)
+        const foot = pos.get(ankN);
+        for (const tn of [toeN, toeEndN]) { if (!pos.has(tn)) continue;
+          const t0 = pos.get(tn);
+          const fl = Math.max(Math.hypot(t0[0] - foot[0], t0[2] - foot[2]), 0.05 * H);
+          pos.set(tn, [foot[0], t0[1], foot[2] + fl]); }
+      };
+      for (const [hipN, kneeN, ankN, toeN, toeEndN] of
+        [['LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase', 'LeftToe_End'], ['RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase', 'RightToe_End']]) {
+        straightLeg(hipN, kneeN, ankN, toeN, toeEndN);
+        if (robe) { // bàn chân ở cao độ mép áo, x trong biên áo
+          const foot = pos.get(ankN); if (!foot) continue;
+          const hemY = meshMinY + 0.01 * H;
+          const half = robeHalfAt(hemY);
+          let fx = foot[0];
+          if (Number.isFinite(half)) fx = Math.max(midX - half + 0.01, Math.min(midX + half - 0.01, fx));
+          pos.set(ankN, [fx, hemY, foot[2]]);
+          for (const tn of [toeN, toeEndN]) { if (!pos.has(tn)) continue;
+            const t0 = pos.get(tn); pos.set(tn, [fx, meshMinY + 0.005 * H, t0[2]]); }
+          snap[ankN] = { ...(snap[ankN] || { n: 0, distMm: 0, applied: false, reason: '' }),
+            reason: (snap[ankN] && snap[ankN].reason ? snap[ankN].reason + '; ' : '') + 'bàn chân áo dài đặt ở mép áo (y=' + (hemY * 1000).toFixed(0) + ' mm)' };
+        }
+      } }
     // độ tin cậy từng khớp (từ bộ phận; ngón tay dùng Fingers, đầu dùng headConf)
     const jointConf = {};
     for (const [name] of pos) { let part = JOINT_PART[name];
       if (!part) part = FINGER_PART.test(name) ? 'Fingers' : 'Torso';
       jointConf[name] = part === 'Head' ? anatomy.headConf : (anatomy.confidence[part] ?? 0); }
+    // v8: khớp tay bị đẩy > 5% H thì hạ tin cậy (không tin một hiệu chỉnh quá lớn)
+    for (const n of overPushed) if (jointConf[n] != null) jointConf[n] = Math.min(jointConf[n], 25);
     const lowJoints = [...pos.keys()].filter(n => jointConf[n] < LOW_THR);
     const profileReason = (opts.profile && opts.profile !== 'auto' ? 'người dùng chọn ' : 'tự chọn theo mesh: ')
       + `${prof.label} — ${anatomy.measures.fingerClusters} cụm ngón, ${anatomy.measures.toeSides}/2 bàn chân có ngón, `
       + `tay ${anatomy.confidence.Arms}% / chân ${anatomy.confidence.Legs}%`
       + (prof.id === 'advanced' ? ' (đủ ngón tay + ngón chân → lớp cao nhất)' : prof.id === 'standard' ? ' (có hình học ngón tay)' : ' (không đủ hình học ngón — dựng khung chính)');
+    // v8: placement = đo lại vị trí đã tính bằng API đo chung; gate = khớp chặn cổng chốt
+    const gate = { blockedBy: blockingLow({ jointConf }, []).blocked.map(b => b.name) };
+    if (overPushed.size) { for (const n of overPushed) anatomy.notes.push(n + ' bị đẩy ra khỏi thân > 5% H — tin cậy hạ xuống ≤ 25% (hiệu chỉnh quá lớn)'); }
+    const placement = measurePlacement(sc, pos);
     return { ok: true, anatomy, params: p, profile: prof, preset, presetHow, profileReason,
       positions: pos, parents: parOf, jointConf, lowJoints, snap, symBeforeMm: +(symBefore * 1000).toFixed(1), symAfterMm: 0,
+      symDetail: symPairs, gate, placement,
       joints: [...pos.keys()], H, sourceSc: sc, at: Date.now() };
   }
 
@@ -263,6 +479,15 @@ const SKELAI = (() => {
     if (!sc) return { ok: false, missing: ['chưa có mesh/rig để tạo xương'] };
     let plan = state.preview;
     if (!plan || plan.sourceSc !== sc) { plan = planJoints(sc, opts); if (!plan.ok) return plan; state.preview = plan; }
+    /* v8 · CỔNG CHỐT (hợp đồng cố định với đội G): khớp tay/chân tin cậy < 50% mà user
+       chưa xác nhận từng khớp (opts.forceLow = mảng tên canon) → CHẶN: trả
+       {ok:false, blocked:true, lowJoints:[{name, conf, part}], warnJoints, missing},
+       KHÔNG đẩy undo stack, KHÔNG tạo scene, KHÔNG xóa preview (user xác nhận rồi
+       chốt lại cùng preview). Khớp thấp ngoài tập chặn (ngón, ngón chân, đầu, cột
+       sống) chỉ cảnh báo. */
+    { const { blocked, warned } = blockingLow(plan, opts.forceLow);
+      if (blocked.length) return { ok: false, blocked: true, lowJoints: blocked, warnJoints: warned,
+        missing: ['Chốt xương AI bị chặn: ' + blocked.length + ' khớp tay/chân tin cậy <50% — xác nhận từng khớp ở tab Skeleton AI rồi chốt lại'] }; }
     // dựng scene mới theo vị trí khớp đã tính: RIG.build theo params, rồi dời khớp
     // về đúng vị trí đã snap/cân (giữ cây cha-con + tên theo preset đã chọn)
     const p = plan.params;
@@ -301,6 +526,12 @@ const SKELAI = (() => {
     built._skelai = { profile: plan.profile.id, preset: plan.preset, at: Date.now(), lowCount: lowIdx.length };
     // bộ test rig 3DLabTools lên xương vừa tạo
     const test = runRigTest(built);
+    // v8: báo cáo sai số sau chốt = measurePlacement trên vị trí worldRest của scene vừa dựng
+    let jointErrors = null;
+    try { const Wj = SK.worldRest(built); const pm = new Map();
+      for (const j of built.joints) pm.set(built.nodes[j].canon || built.nodes[j].name, M.m4pos(Wj[j]));
+      jointErrors = measurePlacement(built, pm);
+    } catch (e) { jointErrors = { ok: false, H: plan.H || 0, handBody: [], legAxis: [], jointSurface: [], notes: ['không đo được sai số sau chốt: ' + e.message] }; }
     state.undoStack.push({ sc, label: 'Trước Auto Gen Skeleton AI (' + (sc.name || 'mesh') + ')', at: Date.now() });
     if (state.undoStack.length > 10) state.undoStack.shift();
     state.preview = null;
@@ -312,7 +543,7 @@ const SKELAI = (() => {
       bind: bindStats, bindErr, weight: weight ? { verts: weight.verts, unweighted: weight.unweighted,
         sumErr: +weight.sumErr.toFixed(5), avgInf: +weight.avgInf.toFixed(2), maxInf: weight.maxInf,
         noWeightBones: weight.noWeightBones || [] } : null,
-      test, ms };
+      test, ms, jointErrors };
     state.lastResult = result;
     return result;
   }
@@ -369,9 +600,25 @@ const SKELAI = (() => {
         t('preview-' + tag, 'xem trước ghost (' + label + ')', pv.ok && pv.positions && pv.positions.size > 20, pv.ok ? pv.positions.size + ' khớp' : 'lỗi',
           pv.ok ? `hồ sơ ${pv.profile.label} · preset ${pv.preset} · khớp tin cậy thấp ${pv.lowJoints.length} · đối xứng trước cân ${pv.symBeforeMm} mm` : (pv.missing || []).join('; '));
         if (pv.ok) { const c = cancel(); t('cancel-' + tag, 'huỷ xem trước (' + label + ')', c.ok && !getPreview(), 'ghost đã huỷ', ''); }
-        const res = commit(bare, {});
-        t('commit-' + tag, 'chốt + tạo xương (' + label + ')', res.ok && res.joints >= 20, res.ok ? res.joints + ' khớp' : 'lỗi',
-          res.ok ? `hồ sơ ${res.profile.label} · preset ${res.preset}` : (res.missing || []).join('; '));
+        // v8: đo vị trí đã tính bằng API đo chung (tay–thân, trục chân, hướng bàn chân)
+        if (pv.ok) { const mp = measurePlacement(bare, pv.positions);
+          const badHand = (mp.handBody || []).filter(e => e.clearanceMm < 0);
+          const badLeg = (mp.legAxis || []).filter(e => e.kneeDevMm > 15 || e.ankleDxMm > 15 || e.kneeFwdMm < -5 || (e.footFwdDeg != null && Math.abs(e.footFwdDeg) > 30));
+          t('measure-' + tag, 'đo vị trí khớp: tay ngoài thân, trục chân thẳng (' + label + ')', mp.ok && !badHand.length && !badLeg.length,
+            mp.ok ? `tay ${Math.min(...mp.handBody.map(e => e.clearanceMm)).toFixed(1)} mm · gối lệch tối đa ${Math.max(...mp.legAxis.map(e => e.kneeDevMm)).toFixed(1)} mm · cổ chân |Δx| tối đa ${Math.max(...mp.legAxis.map(e => e.ankleDxMm)).toFixed(1)} mm · bàn chân ${mp.legAxis.map(e => e.footFwdDeg.toFixed(1)).join('/')}°` : 'lỗi đo',
+            mp.ok ? (mp.notes || []).join('; ') : (mp.notes || []).join('; ')); }
+        // v8: cổng chốt — commit không forceLow phải chặn khi còn khớp tay/chân < 50%, preview còn nguyên
+        { const g0 = commit(bare, {});
+          const expectBlocked = pv.ok && pv.gate && pv.gate.blockedBy.length > 0;
+          const kept = !!getPreview();
+          t('gate-' + tag, 'cổng chốt chặn khi còn khớp tay/chân < 50% (' + label + ')',
+            expectBlocked ? (g0.ok === false && g0.blocked === true && kept) : !!g0.ok,
+            expectBlocked ? `blocked · ${((g0.lowJoints || []).map(j => j.name).join(', '))} · preview ${kept ? 'còn' : 'MẤT'}` : 'không có khớp chặn → chốt thẳng',
+            expectBlocked ? '' : (g0.ok ? '' : (g0.missing || []).join('; ')));
+          if (!expectBlocked && g0.ok) { try { undo(); } catch (e) { /* bỏ qua */ } } }
+        const res = commit(bare, { forceLow: pv.ok ? pv.lowJoints : [] });
+        t('commit-' + tag, 'xác nhận khớp thấp rồi chốt + tạo xương (' + label + ')', res.ok && res.joints >= 20, res.ok ? res.joints + ' khớp' : 'lỗi',
+          res.ok ? `hồ sơ ${res.profile.label} · preset ${res.preset} · jointErrors ${res.jointErrors && res.jointErrors.ok ? 'ok' : 'thiếu'}` : (res.missing || []).join('; '));
         if (!res.ok) continue;
         const sc2 = res.sc, H = pv.H || 1;
         // đối xứng L↔R sau gen: soi gương vị trí khớp qua mặt phẳng giữa thân (x = hông)
@@ -406,7 +653,7 @@ const SKELAI = (() => {
       // preview trên rig đã có xương (tái-gen) vẫn chạy
       try { const rigged = RIG.build(RIG.defaults('normal'), 'mixamo', true);
         const pv2 = preview(rigged, {}); t('regen', 'xem trước trên rig đã có xương', pv2.ok, pv2.ok ? pv2.positions.size + ' khớp' : (pv2.missing || []).join('; '), 'tái-gen dùng mesh world của rig cũ');
-        if (pv2.ok) { const r2 = commit(rigged, {}); t('regen-commit', 'chốt tái-gen', r2.ok && r2.joints >= 20, r2.ok ? r2.joints + ' khớp' : 'lỗi', ''); undo(); }
+        if (pv2.ok) { const r2 = commit(rigged, { forceLow: pv2.lowJoints }); t('regen-commit', 'chốt tái-gen (xác nhận khớp thấp)', r2.ok && r2.joints >= 20, r2.ok ? r2.joints + ' khớp' : 'lỗi', ''); undo(); }
       } catch (e) { t('regen', 'xem trước trên rig đã có xương', false, 'lỗi', e.message); }
     } catch (e) {
       t('exception', 'selfCheck chạy trọn vẹn', false, e.message, (e.stack || '').split('\n').slice(1, 2).join(' '));
@@ -426,7 +673,7 @@ const SKELAI = (() => {
     { id: 'H4', where: 'src/34_rigcheck.js — RIGCHECK.PROFILES', what: 'Nếu đội test muốn hồ sơ Advanced 133 dựng đủ 133 khớp thật (thêm xương phụ/ngón chân theo khung RIG.build), cần mở rộng RIG.layout; SKELAI hiện dựng ~59 khớp ở Standard/Advanced và ghi rõ chênh lệch trong báo cáo.' },
   ];
 
-  const api = { VERSION, LOW_THR, PROFILES, PARTS, detectAnatomy, planJoints, preview, getPreview, commit, cancel,
+  const api = { VERSION, LOW_THR, PROFILES, PARTS, detectAnatomy, planJoints, measurePlacement, preview, getPreview, commit, cancel,
     undo, undoDepth, isApplied, runRigTest, selfCheck, stripRig, getLastResult, HOOKS };
   if (typeof window !== 'undefined' && window.BVHAPP) window.BVHAPP.SKELAI = api;
   return api;

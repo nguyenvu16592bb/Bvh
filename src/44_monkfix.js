@@ -16,6 +16,19 @@
       2208/1111 và nhầm chỉ số node/khớp sinh thêm rò; “đối xứng hoá trung bình” — không
       đổi xương chủ đạo nên tỉ lệ gần như giữ nguyên.)
    3. Kiểm lại toàn bộ test: FAIL phải hết, WARN giảm, không sinh FAIL mới.
+   4. Râu méo khi xoay cổ (user báo 2026-12-04 12:18, ảnh trang live v7): râu KHÔNG phải
+      mesh riêng — là vùng đỉnh của mesh Body dưới cằm/trước cổ, xác định bằng HÌNH HỌC
+      (lớp trước nhất của dải giữa trước mặt, xem findBeardVerts). Đo thật (trình duyệt
+      thật, bản build test — số râu đo trên build 162a2f9c…, selfCheck 20/21 xác nhận
+      lại trên build 362d82ab…, chỉ khác code tự kiểm + comment, logic sửa râu giống hệt): vùng
+      râu 612 đỉnh, lõi 535, feather 77;
+      weight trước Head 0,524 / Spine2 0,403 / Neck 0,010 (max Neck 0,115, 156/612 đỉnh
+      ăn Neck; chủ đạo Head 319 / Spine2 293) → xoay cổ ±30° râu lệch khỏi chuyển động
+      cứng theo đầu TB 107,2 mm / max 257,5 mm (lõi TB 109,7 / max 254,1 mm, 275/535
+      đỉnh lõi > 2 mm); xoay đầu ±30°: TB 109,6 mm / max 257,7 mm. Sửa: lõi râu →
+      100% Head, biên làm mượt (dốc z 0,005H, dốc x/y 0,01H); sau sửa lệch lõi = 0 mm
+      (toàn vùng TB 2,4 mm, 29/612 đỉnh > 2 mm — chỉ còn biên feather mỏng), max Neck
+      lõi = 0, hoàn tác khôi phục đúng. Xem fixBeardWeights / measureBeard.
    =================================================================================== */
 const MONKFIX = (() => {
   const CLIP = 'ToanPhongCuoc_FBX';
@@ -293,6 +306,177 @@ const MONKFIX = (() => {
       asym: +Math.abs(st.leg_L.vertShare - st.leg_R.vertShare).toFixed(4), leaksAfter: PARTS.leaks(sc).count };
   }
 
+  /* ---------- LỖI 3: weight râu — râu theo đầu, không bị cổ/cột sống kéo ----------
+     Vùng râu (findBeardVerts): KHÔNG có tên mesh "Beard" để tìm — râu là vùng đỉnh
+     của mesh Body dưới cằm/trước cổ, xác định bằng HÌNH HỌC (lớp trước nhất):
+       A: dải giữa |x-headX| < 0,125·H, y ∈ [neckY-0,12H, headY+0,08H]; từng dải y
+          0,0125H lấy lớp trước nhất 0,025H (z > zmax-0,025H);
+       B: từng ô (y 0,0125H × x 0,0125H) trong |x-headX| < 0,15H,
+          y ∈ [neckY-0,08H, headY+0,08H]; chỉ ô có zmax > neckZ+0,20H (loại mặt
+          trước áo/bụng/vai — mặt trước áo chỉ tới z ≈ neckZ+0,15H), lớp trước nhất
+          0,025H. Hợp A∪B ≈ 612 đỉnh (trình duyệt thật; Python offline tương đương).
+     Đối chiếu bằng màu texture (offline, KHÔNG dùng lúc chạy): vùng này gồm ~293 đỉnh
+     Spine2 + ~319 đỉnh Head; râu thật trắng/xám nhạt (giữa [228,213,199]) khác rõ
+     áo trước ([129,92,63]). Giới hạn đã biết: ~6–8 đỉnh bụng trước lẫn ở dải
+     y 1,0–1,1 (bụng phồng tới z ≈ râu); đỉnh nâu ở dải y 1,3 là ria mép/bóng cằm
+     (thuộc mặt, theo đầu là đúng); chóp râu dưới y ≈ 1,08 chỉ bắt được ở dải giữa
+     (lớp A); ria mép hai bên má (x ±0,25, z thấp) nằm ngoài lớp trước.
+     Công thức chuyển weight (fixBeardWeights): đỉnh lõi (b=1) → 100% Head;
+     biên làm mượt (dốc z 0,005H = 10 mm ở cuối lớp, dốc x/y 0,01H = 20 mm):
+     w' = chuẩn hoá( b·[Head:1] + (1-b)·w_cũ ), tức wHead' = b + (1-b)·wHead_cũ,
+     các xương khác co lại (1-b); tổng = 1, tối đa 4 xương/đỉnh. KHÔNG đổi weight
+     ngoài vùng râu (b=0 giữ nguyên).
+     Vì sao 100% Head cho lõi (không pha theo khoảng cách tới đầu/cổ): râu chibi
+     là khối điêu khắc cứng gắn dưới cằm — pha Spine2 theo khoảng cách sẽ giữ lại
+     đúng độ trễ gây méo ở chóp râu (xa đầu nhất). Lõi cứng theo đầu ⇒ lệch ≈ 0. */
+  function findBeardVerts(sc, o = {}) {
+    const R = SK.roles(sc), W0 = SK.worldRest(sc), H = SK.height(sc).h || 1;
+    if (R.head == null || R.neck == null) return { ok: false, reason: 'thiếu vai trò head/neck' };
+    const head = M.m4pos(W0[R.head]), neck = M.m4pos(W0[R.neck]);
+    const bin = (o.binFrac ?? 0.0125) * H, layer = (o.layerFrac ?? 0.025) * H;
+    const featherZ = (o.featherZFrac ?? 0.005) * H, featherXY = (o.featherXYFrac ?? 0.01) * H;
+    const yLoA = neck[1] - (o.yLoAFrac ?? 0.12) * H, yHi = head[1] + (o.yHiFrac ?? 0.08) * H, yLoB = neck[1] - (o.yLoBFrac ?? 0.08) * H;
+    const xHalfA = (o.xHalfAFrac ?? 0.125) * H, xHalfB = (o.xHalfBFrac ?? 0.15) * H, zMin = neck[2] + (o.zMinFrac ?? 0.20) * H;
+    const out = { ok: true, H, head, neck, verts: [], core: 0, n: 0 };
+    for (let mi = 0; mi < sc.meshes.length; mi++) {
+      const m = sc.meshes[mi];
+      if (!m.wgt || !m.wgt.some(x => x > 0)) continue; // mesh chưa rig: không có weight để sửa
+      const { P } = RIG.restPN(sc, m); const nv = P.length / 3;
+      const nYB = Math.max(1, Math.ceil((yHi - yLoA) / bin));
+      const zA = new Float64Array(nYB).fill(-1e9);
+      const x0B = head[0] - xHalfB, nXB = Math.max(1, Math.ceil((2 * xHalfB) / bin));
+      const zB = new Float64Array(nYB * nXB).fill(-1e9);
+      for (let v = 0; v < nv; v++) {
+        const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
+        const yb = Math.floor((y - yLoA) / bin);
+        if (yb < 0 || yb >= nYB) continue;
+        if (Math.abs(x - head[0]) < xHalfA) zA[yb] = Math.max(zA[yb], z);
+        if (y >= yLoB && Math.abs(x - head[0]) < xHalfB) {
+          const xb = Math.min(nXB - 1, Math.max(0, Math.floor((x - x0B) / bin)));
+          zB[yb * nXB + xb] = Math.max(zB[yb * nXB + xb], z);
+        }
+      }
+      for (let v = 0; v < nv; v++) {
+        const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
+        const yb = Math.floor((y - yLoA) / bin);
+        if (yb < 0 || yb >= nYB) continue;
+        let b = 0;
+        if (Math.abs(x - head[0]) < xHalfA && zA[yb] > -1e8 && z > zA[yb] - layer) { // lớp A
+          const mz = (z - (zA[yb] - layer)) / featherZ; // dốc chỉ ở 0,005H cuối lớp (10 mm)
+          const my = Math.min((y - yLoA) / featherXY, (yHi - y) / featherXY);
+          const mx = (xHalfA - Math.abs(x - head[0])) / featherXY;
+          b = Math.max(b, M.smooth01(Math.min(mz, my, mx)));
+        }
+        if (y >= yLoB && Math.abs(x - head[0]) < xHalfB) { // lớp B
+          const xb = Math.min(nXB - 1, Math.max(0, Math.floor((x - x0B) / bin)));
+          const zb = zB[yb * nXB + xb];
+          if (zb > zMin && z > zb - layer) {
+            const mz = (z - (zb - layer)) / featherZ;
+            const my = Math.min((y - yLoB) / featherXY, (yHi - y) / featherXY);
+            const mx = (xHalfB - Math.abs(x - head[0])) / featherXY;
+            b = Math.max(b, M.smooth01(Math.min(mz, my, mx)));
+          }
+        }
+        if (b > 0) { out.verts.push({ mi, v, b: +b.toFixed(4) }); if (b >= 0.999) out.core++; }
+      }
+    }
+    out.n = out.verts.length;
+    return out;
+  }
+
+  /* độ lệch đỉnh râu so với chuyển động CỨNG theo đầu khi xoay 1 khớp:
+     lệch = |vị trí skin thật - vị trí nếu đỉnh 100% Head| (mm).
+     Xoay bằng POSE.rotateWorld (xoay world của khớp quanh gốc của chính nó);
+     vị trí cứng = S_head' · p_nghỉ với S_head' = W'[head] · ibm[head]. */
+  function _beardDistortion(sc, fb, jointNode, axis, deg) {
+    const R = SK.roles(sc), kHead = sc.joints.indexOf(R.head);
+    const p = POSE.fromRest(sc);
+    const W = POSE.world(p);
+    POSE.rotateWorld(p, jointNode, axis, deg * M.D2R, W);
+    const W2 = POSE.world(p);
+    const Sh = M.m4mul(W2[R.head], sc.ibm[kHead]);
+    const skByMesh = new Map();
+    for (const { mi } of fb.verts) if (!skByMesh.has(mi)) skByMesh.set(mi, SK.skinPositions(sc, sc.meshes[mi], W2));
+    let sum = 0, mx = 0, over2 = 0, sumCore = 0, mxCore = 0, over2Core = 0, nCore = 0;
+    for (const { mi, v, b } of fb.verts) {
+      const m = sc.meshes[mi], sk = skByMesh.get(mi);
+      const q = M.m4pt(Sh, [m.pos[v * 3], m.pos[v * 3 + 1], m.pos[v * 3 + 2]]);
+      const d = Math.hypot(sk[v * 3] - q[0], sk[v * 3 + 1] - q[1], sk[v * 3 + 2] - q[2]);
+      sum += d; mx = Math.max(mx, d); if (d > 0.002) over2++;
+      if (b >= 0.999) { nCore++; sumCore += d; mxCore = Math.max(mxCore, d); if (d > 0.002) over2Core++; }
+    }
+    const n = fb.n || 1;
+    return { meanMm: +(sum / n * 1000).toFixed(1), maxMm: +(mx * 1000).toFixed(1), over2mm: over2,
+      coreMeanMm: +(sumCore / Math.max(1, nCore) * 1000).toFixed(1), coreMaxMm: +(mxCore * 1000).toFixed(1),
+      coreOver2mm: over2Core, coreN: nCore };
+  }
+
+  /* đo vùng râu: weight hiện tại + độ lệch khi xoay cổ/đầu (đo bằng đúng thước lệch cứng) */
+  function measureBeard(sc, o = {}) {
+    const chk = isMonk(sc); if (!chk.ok) return { ok: false, reason: chk.reason };
+    const fb = findBeardVerts(sc, o); if (!fb.ok) return fb;
+    if (!fb.n) return { ok: false, reason: 'không tìm thấy vùng râu' };
+    const R = SK.roles(sc);
+    const nameHead = sc.nodes[R.head].name, nameNeck = sc.nodes[R.neck].name;
+    const wsum = {}, dom = {};
+    let maxNeck = 0, maxNeckCore = 0, sumHead = 0, nNeck = 0;
+    for (const { mi, v, b } of fb.verts) {
+      const m = sc.meshes[mi]; let dw = 0, d = '';
+      for (let c = 0; c < 4; c++) { const w = m.wgt[v * 4 + c]; if (w <= 0) continue;
+        const nm = sc.nodes[sc.joints[m.jnt[v * 4 + c]]].name; wsum[nm] = (wsum[nm] || 0) + w;
+        if (nm === nameNeck) { nNeck++; maxNeck = Math.max(maxNeck, w); if (b >= 0.999) maxNeckCore = Math.max(maxNeckCore, w); }
+        if (nm === nameHead) sumHead += w;
+        if (w > dw) { dw = w; d = nm; } }
+      dom[d] = (dom[d] || 0) + 1;
+    }
+    const rot = {};
+    for (const [key, jn, ax, deg] of [['neckYaw+30', R.neck, [0, 1, 0], 30], ['neckYaw-30', R.neck, [0, 1, 0], -30],
+      ['headYaw+30', R.head, [0, 1, 0], 30], ['headYaw-30', R.head, [0, 1, 0], -30],
+      ['neckPitch+30', R.neck, [1, 0, 0], 30], ['headPitch-30', R.head, [1, 0, 0], -30]])
+      rot[key] = _beardDistortion(sc, fb, jn, ax, deg);
+    return { ok: true, n: fb.n, core: fb.core, feather: fb.n - fb.core,
+      maxNeck: +maxNeck.toFixed(3), maxNeckCore: +maxNeckCore.toFixed(3), neckVerts: nNeck,
+      avgHeadW: +(sumHead / Math.max(1, fb.n)).toFixed(3), dom,
+      wsum: Object.fromEntries(Object.entries(wsum).map(([k, v]) => [k, +(v / Math.max(1, fb.n)).toFixed(3)])),
+      rot };
+  }
+
+  /* sửa weight râu: lõi → 100% Head, biên feather nội suy; hoàn tác bằng ảnh chụp gốc */
+  function fixBeardWeights(sc, o = {}) {
+    const chk = isMonk(sc); if (!chk.ok) return { ok: false, reason: chk.reason };
+    const s = state(sc);
+    if (s.beardApplied && !o.force) return { ok: false, reason: 'đã sửa weight râu rồi — bấm “Hoàn tác râu” trước khi sửa lại' };
+    const fb = findBeardVerts(sc, o); if (!fb.ok) return fb;
+    if (!fb.n) return { ok: false, reason: 'không tìm thấy vùng râu' };
+    const before = measureBeard(sc, o);
+    if (!s.beardOrig) s.beardOrig = sc.meshes.map(m => ({ jnt: Uint16Array.from(m.jnt), wgt: Float32Array.from(m.wgt) }));
+    const R = SK.roles(sc), kHead = sc.joints.indexOf(R.head);
+    for (const { mi, v, b } of fb.verts) {
+      const m = sc.meshes[mi];
+      const old = [];
+      for (let c = 0; c < 4; c++) { const w = m.wgt[v * 4 + c]; if (w > 1e-6) old.push([m.jnt[v * 4 + c], w]); }
+      let wHead = b; const rest = [];
+      for (const [k, w] of old) { if (k === kHead) wHead += (1 - b) * w; else rest.push([k, (1 - b) * w]); }
+      const list = [[kHead, wHead], ...rest].filter(([, w]) => w > 1e-6).sort((a, b2) => b2[1] - a[1]).slice(0, 4);
+      const sum = list.reduce((a, x) => a + x[1], 0) || 1;
+      for (let c = 0; c < 4; c++) { m.jnt[v * 4 + c] = list[c] ? list[c][0] : 0; m.wgt[v * 4 + c] = list[c] ? list[c][1] / sum : 0; }
+    }
+    sc.extra = Object.assign({}, sc.extra); delete sc.extra.gltf; delete sc._caps;
+    const after = measureBeard(sc, o);
+    s.beardApplied = true;
+    return { ok: true, n: fb.n, core: fb.core, feather: fb.n - fb.core, before, after };
+  }
+
+  /* hoàn tác riêng phần râu (khôi phục wgt/jnt gốc của toàn mesh đã chụp lúc sửa râu) */
+  function undoBeardWeights(sc) {
+    const s = state(sc);
+    if (!s.beardOrig) return { ok: false, reason: 'chưa sửa weight râu nên không có gì để hoàn tác' };
+    sc.meshes.forEach((m, i) => { if (!s.beardOrig[i]) return; m.jnt.set(s.beardOrig[i].jnt); m.wgt.set(s.beardOrig[i].wgt); });
+    sc.extra = Object.assign({}, sc.extra); delete sc.extra.gltf; delete sc._caps;
+    s.beardOrig = null; s.beardApplied = false;
+    return { ok: true, measure: measureBeard(sc) };
+  }
+
   /* ---------- đẩy tay khỏi thân ở 1 frame (dùng với A.quickEdit — pha mềm ±N frame) ---------- */
   function pushFrameAway(sc, p) {
     const R = SK.roles(sc), H = SK.height(sc).h || 1, W = POSE.world(p);
@@ -340,10 +524,14 @@ const MONKFIX = (() => {
       clipLog[anim.name] = { pen, despike, twist, jitter: jit, clampedJoints: clamped };
     }
     const weights = fixWeights(sc, o);
+    // râu: lõi → 100% Head (nếu đã sửa râu riêng trước đó thì chỉ đo lại, không trộn lại
+    // để feather không bị dồn sau mỗi lần áp — trộn lại làm b tăng dần về 1 ở biên)
+    const s2 = state(sc);
+    const beard = s2.beardApplied ? { ok: true, alreadyApplied: true, after: measureBeard(sc, o), n: 0, core: 0, feather: 0 } : fixBeardWeights(sc, o);
     const after = measure(sc);
     const ms = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
     s.applied = true;
-    s.report = { ok: true, detect: chk.reason, before, after, clipLog, weights, ms: Math.round(ms),
+    s.report = { ok: true, detect: chk.reason, before, after, clipLog, weights, beard, ms: Math.round(ms),
       pass: after.penL < 3 && after.penR < 3 && after.scoreO.fail === 0 };
     return s.report;
   }
@@ -351,10 +539,12 @@ const MONKFIX = (() => {
   /* ---------- hoàn tác: khôi phục clip + weight gốc ---------- */
   function undoFix(sc) {
     const s = state(sc);
-    if (!s.applied || !s.orig) return { ok: false, reason: 'chưa áp bản sửa nên không có gì để hoàn tác' };
-    restoreOrig(sc, s.orig);
+    if (!s.applied && !s.orig && !s.beardOrig) return { ok: false, reason: 'chưa áp bản sửa nên không có gì để hoàn tác' };
+    if (s.orig) restoreOrig(sc, s.orig); // ảnh toàn bộ (clip + weight) từ lúc áp — đã gồm râu
+    else if (s.beardOrig) { sc.meshes.forEach((m, i) => { if (!s.beardOrig[i]) return; m.jnt.set(s.beardOrig[i].jnt); m.wgt.set(s.beardOrig[i].wgt); }); }
+    sc.extra = Object.assign({}, sc.extra); delete sc.extra.gltf; delete sc._caps;
+    s.applied = false; s.orig = null; s.beardOrig = null; s.beardApplied = false;
     const m = measure(sc);
-    s.applied = false; s.orig = null;
     const before = s.report ? s.report.before : null; s.report = null;
     return { ok: true, measure: m, restored: before ? { penL: m.penL === before.penL && m.penR === before.penR, leaks: m.leaks === before.leaks, asym: Math.abs(m.asym - before.asym) < 0.005 } : null };
   }
@@ -374,9 +564,37 @@ const MONKFIX = (() => {
       const wf = findPenFrames(sc, sc.anims.find(a => a.name === CLIP), 1).top[0];
       ok('Chẩn đoán frame xuyên nặng nhất khớp thước O', wf && wf.penPct > 3, `frame ${wf ? wf.k : '?'} · ${wf ? wf.penPct : '?'}% (thước O gốc ${rawPen}%)`);
       ARMS.fixAll(sc, {});
+      // râu: đo TRƯỚC trên bản sau fixAll + chụp 3 đỉnh đối chứng ngoài vùng râu (đùi/tay/hông — phải giữ nguyên weight)
+      const beard0 = measureBeard(sc);
+      const ctrlVerts = [];
+      { const R = SK.roles(sc); const want = ['upperleg_L', 'upperarm_L', 'hips']; // tên vai trò theo SK.roles (CANON), không phải 'LeftUpLeg'/'Hips'
+        const m0 = sc.meshes[0];
+        for (const r of want) { const k = sc.joints.indexOf(R[r]); if (k < 0) continue;
+          let best = null, bestDw = -1;
+          for (let v = 0; v < m0.pos.length / 3; v++) { let dw = 0, d = -1; for (let c = 0; c < 4; c++) { const w = m0.wgt[v * 4 + c]; if (w > dw) { dw = w; d = m0.jnt[v * 4 + c]; } }
+            if (d === k && dw > bestDw) { bestDw = dw; best = v; } }
+          // chọn đỉnh có weight trội LỚN NHẤT cho xương đó (không ngưỡng > 0,8: LeftArm
+          // trội nhất cũng chỉ 0,800 → ngưỡng cũ không tìm được đỉnh nào → 2/3)
+          if (best != null) ctrlVerts.push({ v: best, jnt: Array.from(m0.jnt.slice(best * 4, best * 4 + 4)), wgt: Array.from(m0.wgt.slice(best * 4, best * 4 + 4)) }); } }
+      // kiểm RIÊNG bước râu: fixBeardWeights không được đổi weight ngoài vùng râu.
+      // Phải kiểm riêng (không qua applyFix): fixWeights v7 có gradient váy áo CHỦ Ý
+      // đổi weight đùi/thân (đo thật: v1878 [1,0,0,0] → [0,3542, 0,6458] sau fixAll +
+      // applyFix) nên kiểm qua applyFix sẽ FAIL oan. Áp râu riêng → so → hoàn tác.
+      const beardKept = (() => { const fb = fixBeardWeights(sc, {});
+        const kept = fb.ok && ctrlVerts.length === 3 && ctrlVerts.every(cv => { const m0 = sc.meshes[0];
+          for (let c = 0; c < 4; c++) if (m0.jnt[cv.v * 4 + c] !== cv.jnt[c] || Math.abs(m0.wgt[cv.v * 4 + c] - cv.wgt[c]) > 1e-6) return false; return true; });
+        undoBeardWeights(sc); return kept; })();
       const r = applyFix(sc, {});
       ok('Áp bản sửa chạy được', r.ok, r.ok ? r.ms + ' ms' : r.reason);
       if (r.ok) {
+        ok('Tìm đúng vùng râu (lõi > 100)', beard0.ok && beard0.n > 100 && beard0.core > 100, beard0.ok ? `${beard0.n} đỉnh · lõi ${beard0.core} · feather ${beard0.feather}` : beard0.reason);
+        ok('Râu hết weight Cổ ở lõi (max Neck lõi = 0)', r.beard && r.beard.ok && r.beard.after.maxNeckCore === 0, r.beard && r.beard.ok ? `max Neck lõi ${beard0.maxNeckCore} → ${r.beard.after.maxNeckCore} (toàn vùng ${beard0.maxNeck} → ${r.beard.after.maxNeck})` : (r.beard ? r.beard.reason : 'không có báo cáo râu'));
+        ok('Xoay cổ ±30° râu lõi lệch < 2 mm (hết méo)', r.beard && r.beard.ok && r.beard.after.rot['neckYaw+30'].coreMaxMm < 2 && r.beard.after.rot['neckYaw-30'].coreMaxMm < 2,
+          r.beard && r.beard.ok ? `lệch lõi max ${beard0.rot['neckYaw+30'].coreMaxMm} mm → ${r.beard.after.rot['neckYaw+30'].coreMaxMm} mm (TB ${beard0.rot['neckYaw+30'].coreMeanMm} → ${r.beard.after.rot['neckYaw+30'].coreMeanMm} mm)` : '—');
+        ok('Xoay đầu ±30° râu lõi đi theo đầu (< 2 mm)', r.beard && r.beard.ok && r.beard.after.rot['headYaw+30'].coreMaxMm < 2 && r.beard.after.rot['headYaw-30'].coreMaxMm < 2,
+          r.beard && r.beard.ok ? `lệch lõi max ${beard0.rot['headYaw+30'].coreMaxMm} mm → ${r.beard.after.rot['headYaw+30'].coreMaxMm} mm` : '—');
+        ok('Không đổi weight ngoài vùng râu (đùi/tay/hông giữ nguyên)', beardKept,
+          ctrlVerts.length + '/3 đỉnh đối chứng giữ nguyên (kiểm riêng bước râu)');
         ok('Pen tay L < 3% (ToanPhongCuoc_FBX)', r.after.penL < 3, r.before.penL + '% → ' + r.after.penL + '%');
         ok('Pen tay R < 3%', r.after.penR < 3, r.before.penR + '% → ' + r.after.penR + '%');
         ok('Xoắn cổ tay max < 25° (hết WARN)', r.after.twistMax < 25, r.before.twistMax + '° → ' + r.after.twistMax + '°');
@@ -389,7 +607,10 @@ const MONKFIX = (() => {
         const u = undoFix(sc);
         ok('Hoàn tác chạy được', u.ok, u.ok ? '' : u.reason);
         if (u.ok) { ok('Hoàn tác khôi phục đúng số đo cũ (pen)', u.restored && u.restored.penL, `pen L ${u.measure.penL}% (gốc ${r.before.penL}%)`);
-          ok('Hoàn tác khôi phục đúng số rò', u.restored && u.restored.leaks, `rò ${u.measure.leaks} (gốc ${r.before.leaks})`); }
+          ok('Hoàn tác khôi phục đúng số rò', u.restored && u.restored.leaks, `rò ${u.measure.leaks} (gốc ${r.before.leaks})`);
+          const beardU = measureBeard(sc);
+          ok('Hoàn tác khôi phục đúng weight râu gốc', beardU.ok && Math.abs(beardU.maxNeckCore - beard0.maxNeckCore) < 0.001 && beardU.n === beard0.n,
+            beardU.ok ? `max Neck lõi ${beardU.maxNeckCore} (gốc ${beard0.maxNeckCore}) · ${beardU.n} đỉnh` : beardU.reason); }
       }
     } catch (e) { out.checks.push({ name: 'selfCheck lỗi', ok: false, value: e.message }); }
     out.pass = out.checks.filter(c => c.ok).length; out.total = out.checks.length;
@@ -397,6 +618,7 @@ const MONKFIX = (() => {
   }
 
   return { TH, CLIP, isMonk, measure, measureBeforeAfter, applyFix, undoFix, selfCheck, findPenFrames, fixPen, despikeArms, fixTwist, fixJitter, fixWeights, pushFrameAway,
-    isApplied: sc => state(sc).applied, report: sc => state(sc).report };
+    findBeardVerts, measureBeard, fixBeardWeights, undoBeardWeights,
+    isApplied: sc => state(sc).applied, isBeardApplied: sc => state(sc).beardApplied, report: sc => state(sc).report };
 })();
 if (window.BVHAPP) window.BVHAPP.MONKFIX = MONKFIX;

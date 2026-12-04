@@ -30,6 +30,8 @@
   <h3>Kiểm tra rig (3DLabTools)</h3>
   <div id="imRig"><div class="note">Chưa nhập file.</div></div>
   <div class="row"><button class="btn sec" id="imReRig">Chạy lại kiểm tra rig (rig hiện tại)</button><button class="btn sec" id="imSelf">Tự kiểm tra (mẫu trong trang)</button></div>
+  <!-- Đội MÔ PHỎNG MOCAP (v8): mở panel mô phỏng, dùng rig vừa nhập làm đích -->
+  <div class="row"><button class="btn" id="imMocapSim">🎭 Mô phỏng mocap từ FBX nguồn (lấy rig này làm đích)</button></div>
   <div id="imSelfOut"></div>
   <details class="sec"><summary>Cây xương</summary><div><div id="imTree" class="mono" style="max-height:260px;overflow:auto;white-space:pre-wrap">Chưa nhập file.</div></div></details>`;
   tabs.parentNode.appendChild(pane);
@@ -70,6 +72,18 @@
     try {
       const r = await IM.importFile(file, { signal: ctrl.signal,
         onProgress: p => setProg(p.pct, p.label + '… ' + p.pct + '%', p.eta) });
+      if (r.unrigged) {
+        // v8 Đội A: file chưa rig — summary của IMPORT2 không khớp dạng
+        // renderResult (clips là tên, không có rolesFound/rigType) nên không
+        // gọi renderResult; chuyển sang tab "File chưa rig" để xem + rig.
+        setProg(100, 'File chưa rig — mở tab "File chưa rig" để rig bằng AI', null);
+        A.status('File chưa rig — cần rig bằng AI');
+        $('imOut').innerHTML = '<div class="note">File này chưa có xương — đã hiện mesh lên viewport và chuyển sang tab <b>“📦 File chưa rig”</b> để xem tóm tắt và rig bằng Auto Gen Skeleton AI.</div>';
+        const tab2 = document.querySelector('button[data-t="import2"]');
+        if (tab2) tab2.click();
+        if (A.IMPORT2UI) A.IMPORT2UI.showUnriggedResult(r);
+        return;
+      }
       setProg(100, 'Đã nhập xong ' + file.name, null); A.status('Đã nhập ' + file.name);
       renderResult(r);
       if (r.warns.length) A.log('Nhập: cảnh báo — ' + r.warns.join(' | '));
@@ -109,4 +123,6 @@
       A.log('Tự kiểm tra import: ' + (m.error || 'mẫu OK, file hỏng đã báo lỗi đúng'));
     } catch (e) { $('imSelfOut').innerHTML = '<div class="note">Tự kiểm tra lỗi: ' + esc(e.message) + '</div>'; }
   };
+  /* Đội MÔ PHỎNG MOCAP (v8): mở panel mô phỏng (rig vừa nhập làm đích) */
+  $('imMocapSim').onclick = () => { if (A.MOCAPSIMUI) A.MOCAPSIMUI.openPanel(); };
 })();

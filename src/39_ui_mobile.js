@@ -48,6 +48,13 @@
     bar.appendChild(b);
   }
 
+  /* Điều phối viên (v8, theo đề xuất Đội L): nút chụp nhanh trên thanh panel mobile —
+     bấm là chụp frame hiện tại như nút #bCapOne (tab 5). Gọi lúc bấm nên không phụ
+     thuộc thứ tự nối handler của 19_ui_adv.js. */
+  const capBtn = mkBtn('📷', 'Chụp frame hiện tại (như nút 📷 trên thanh công cụ)');
+  capBtn.addEventListener('click', () => { const b = $('bCapOne'); if (b) b.click(); });
+  bar.appendChild(capBtn);
+
   const fsBtn = mkBtn('⛶', 'Ẩn hết panel để xem viewport toàn màn hình — bấm lại để khôi phục đúng trạng thái cũ');
   fsBtn.dataset.qfs = '1';
   fsBtn.addEventListener('click', () => M.toggleHideAll());

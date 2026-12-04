@@ -47,13 +47,34 @@ const RIG = (() => {
       if (!p.fingers) add(S + 'HandEnd', S + 'Hand', M.add(wrist, M.scl(d, handL)));
       else {
         const fz = [0, 0, 1], up = M.cross(fz, d).map(v => v * sg); // pháp tuyến mu bàn tay ~ +Y
+        // v8 · Đội O — TAY NGHỈ CONG TỰ NHIÊN (user báo tay mặc định xòe ngón):
+        // từng đốt cong dần về phía lòng bàn tay: gốc 15° / giữa 15° / ngọn 10°
+        // (tổng ~40°, tương đương curl ~0.15–0.25 × giới hạn IKFK2), thay vì duỗi
+        // thẳng dọc hướng cánh tay; gốc các ngón khép sát nhau hơn (hệ số xoè nghỉ
+        // 0.4) thay vì xòe rộng. Cơ chế: chỉ đổi VỊ TRÍ nghỉ của khớp (hướng từng
+        // đốt), xoay nghỉ vẫn là đơn vị — nên đo xoay so với nghỉ
+        // (fingerCurlAboutAxis) ở rest vẫn = 0, kỳ vọng góc của mọi preset không
+        // đổi; SKELAI.commit dựng lại qua RIG.build → layout này nên rig AI cũng
+        // cong theo. Mesh nhập vào không đổi ở rest (IBM tính lại từ worldRest
+        // mới); mesh ma-nơ-canh (tube nối theo khớp) cong theo thật.
+        const REST_CURL = [15, 15, 10], REST_CURL_THUMB = [10, 10, 8], REST_SPREAD_K = 0.4;
+        const curlAx = M.norm(M.cross(d, up));
+        const curlDir = (v0, i) => M.m3v(M.axisAngle(curlAx, -REST_CURL[i] * M.D2R), v0);
         const fing = [['Index', 0.3, 1], ['Middle', 0.1, 1.06], ['Ring', -0.1, 0.98], ['Pinky', -0.3, 0.82]];
-        for (const [fn, off, lk] of fing) { let q = M.add(wrist, M.add(M.scl(d, handL * 0.46), M.scl(fz, handL * off * 0.7))); add(`${S}Hand${fn}1`, S + 'Hand', q);
+        for (const [fn, off, lk] of fing) { let q = M.add(wrist, M.add(M.scl(d, handL * 0.46), M.scl(fz, handL * off * 0.7 * REST_SPREAD_K))); add(`${S}Hand${fn}1`, S + 'Hand', q);
           const seg = [0.24, 0.16, 0.13].map(x => x * handL * lk);
-          for (let i = 0; i < 3; i++) { q = M.add(q, M.scl(d, seg[i])); add(`${S}Hand${fn}${i + 2}`, `${S}Hand${fn}${i + 1}`, q); } }
-        const td = M.norm(M.add(M.add(M.scl(d, 0.55), M.scl(fz, 0.75)), M.scl(up, -0.15)));
+          let dir = d.slice();
+          for (let i = 0; i < 3; i++) { dir = curlDir(dir, i); q = M.add(q, M.scl(dir, seg[i])); add(`${S}Hand${fn}${i + 2}`, `${S}Hand${fn}${i + 1}`, q); } }
+        const td = M.norm(M.add(M.add(M.scl(d, 0.55), M.scl(fz, 0.75)), M.scl(up, -0.2)));
         let q = M.add(wrist, M.add(M.scl(d, handL * 0.12), M.add(M.scl(fz, handL * 0.18), M.scl(up, -0.04 * handL)))); add(`${S}HandThumb1`, S + 'Hand', q);
-        for (let i = 0; i < 3; i++) { q = M.add(q, M.scl(td, handL * [0.2, 0.17, 0.14][i])); add(`${S}HandThumb${i + 2}`, `${S}HandThumb${i + 1}`, q); }
+        // ngón cái dùng trục gập RIÊNG (⊥ hướng cái, trong mặt phẳng gập của cái):
+        // xoay quanh trục chung cross(d,up) chỉ cong được ~60% (hướng cái chếch
+        // ~37° khỏi trục đó — đo Node: 9,1°/6° thay vì 15°/10°), còn lại thành vung ngang.
+        // Cái cong ít hơn 4 ngón ([10,10,8], tổng ~28°) để đối xứng về lòng bàn tay
+        // ở ~10–15° (cong [15,15,10] đẩy đối xứng lên 17,2°).
+        const thAx = M.norm(M.cross(td, up));
+        let tdir = td.slice();
+        for (let i = 0; i < 3; i++) { tdir = M.m3v(M.axisAngle(thAx, -REST_CURL_THUMB[i] * M.D2R), tdir); q = M.add(q, M.scl(tdir, handL * [0.2, 0.17, 0.14][i])); add(`${S}HandThumb${i + 2}`, `${S}HandThumb${i + 1}`, q); }
       }
       const lz = (p.legZ ?? 0) * H, fz0 = (p.footZ ?? -0.011) * H, upleg = [sg * hipX, uplegY, lz], ankle = [sg * hipX * (p.footX ?? 1), ankleY, fz0], knee = [sg * hipX * (1 + (p.footX ?? 1)) / 2, ankleY + (uplegY - ankleY) * (p.legSplit ?? 0.49), (lz + fz0) / 2 + 0.015 * H];
       add(S + 'UpLeg', 'Hips', upleg); add(S + 'Leg', S + 'UpLeg', knee); add(S + 'Foot', S + 'Leg', ankle);

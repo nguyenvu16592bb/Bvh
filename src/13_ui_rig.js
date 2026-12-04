@@ -247,7 +247,11 @@
       paintCache.sk.forEach(({ P, N }, mi) => { const nv = P.length / 3; for (let v = 0; v < nv; v++) { const p = [P[v * 3] + it.offset[0], P[v * 3 + 1] + it.offset[1], P[v * 3 + 2] + it.offset[2]]; const q = pr(p); if (q[2] <= 0) continue; const d = Math.hypot(q[0] - x, q[1] - y); if (d > r) continue;
         if ($('wPFront').checked && M.dot([N[v * 3], N[v * 3 + 1], N[v * 3 + 2]], M.sub(eye, p)) < 0) continue; const f = M.smooth01(1 - d / r); L.push([mi, v, f]);
         if (paintCache.mi && paintCache.mi[mi][v] >= 0 && paintCache.mi[mi][v] !== v) LM.push([mi, paintCache.mi[mi][v], f]); } });
-      const mode = $('wPMode').value, str = val('wStr'); RIG.paint(sc, k, L, mode, str, val('wVal')); if (LM.length) RIG.paint(sc, mm[k], LM, mode, str, val('wVal')); VIEW.refresh(it, true); },
+      /* Đội R (v8): lọc cọ vẽ theo vùng con đã chọn — chỉ vẽ trong vùng khi #ptSubPaintOnly bật
+         (sc._paintSubFilter do 23_ui_parts.js đặt; null = vẽ mọi nơi như cũ). */
+      const _fL = (sc._paintSubFilter && typeof PARTS !== 'undefined' && PARTS.filterPaintVerts) ? PARTS.filterPaintVerts(sc, sc._paintSubFilter, L) : L;
+      const _fLM = (sc._paintSubFilter && typeof PARTS !== 'undefined' && PARTS.filterPaintVerts) ? PARTS.filterPaintVerts(sc, sc._paintSubFilter, LM) : LM;
+      const mode = $('wPMode').value, str = val('wStr'); RIG.paint(sc, k, _fL, mode, str, val('wVal')); if (_fLM.length) RIG.paint(sc, mm[k], _fLM, mode, str, val('wVal')); VIEW.refresh(it, true); },
     move(x, y) { brush(x, y); if (this.on) this.stroke(x, y); }, hover(x, y) { brush(x, y); }, up() { this.on = false; syncFK(); } };
   function brush(x, y) { const b = $('brush'); if (U.mode !== 'paint') { b.style.display = 'none'; return; } const r = val('wRad'); b.style.display = 'block'; b.style.width = b.style.height = 2 * r + 'px'; b.style.left = (x - r) + 'px'; b.style.top = (y - r) + 'px'; }
   function wUndo() { const u = U.wUndo.pop(); const sc = TS(); if (!u || !sc || u.length !== sc.meshes.length) return status('Không còn bước weight'); sc.meshes.forEach((m, i) => { m.jnt = u[i].j; m.wgt = u[i].w; }); VIEW.refresh(TI(), true); status('Hoàn tác weight'); }
@@ -263,6 +267,63 @@
       log(`Gắn da: ${st.verts} đỉnh, ${st.ms.toFixed(0)} ms`); status('Đã gắn da'); $('vHeat').checked = true; VIEW.opts.heat = true; $('wHeat').checked = true; if (U.sel == null) { const R = SK.roles(sc); if (R.spine != null) select(R.spine); }
     } catch (e) { log('Gắn da lỗi:', e.message); status('Lỗi gắn da'); } }
   $('bBind').onclick = doBind;
+  /* ---- ✨ Auto Gen Weight (đội S, v8): bọc RIG.bind + làm mượt + gương + chuẩn hoá ----
+     Module AUTOGENWEIGHT (src/72_autogenweight.js) làm lõi; UI này chỉ nối nút, hiện
+     tiến trình, chụp heatmap trước/sau bằng CAP.frame và gọi đúng kiểm tra rò đã có
+     (PARTS.leaks — cùng hàm nút #ptLeak dùng). Module nạp sau file này (72 > 13)
+     nên tra cứu lười (lazy) trong handler, không tra lúc nối nút. */
+  if ($('bAutoWeight')) {
+    const AGW = () => (window.BVHAPP && window.BVHAPP.AUTOGENWEIGHT) || (typeof AUTOGENWEIGHT !== 'undefined' ? AUTOGENWEIGHT : null);
+    let agwToken = null, agwBeforeShot = null, agwRunning = false;
+    const agwOpts = () => ({ method: $('agwMethod').value, smoothIters: +$('agwSmooth').value, mirror: $('agwMirror').checked,
+      power: val('wPow'), iters: val('wIter'), maxInf: val('wMax'), thr: val('wThr'),
+      sideSplit: $('wSide').checked, hardHead: $('wHeadHard').checked, skipEnds: $('wEnds').checked, weld: $('wWeld').checked });
+    const agwHeatOn = () => { const sc = TS(); if (!sc) return; if (U.sel == null) { const R = SK.roles(sc); if (R.spine != null) select(R.spine); }
+      $('vHeat').checked = true; VIEW.opts.heat = true; $('wHeat').checked = true; };
+    const agwShot = async () => { try { if (typeof CAP === 'undefined' || !CAP.frame || !TI()) return null; agwHeatOn(); await new Promise(r => setTimeout(r, 80)); return CAP.frame(TI(), S.anim, frameK()); } catch (e) { return null; } };
+    const agwShow = r => { const s = r.stats, lk = s.leaks;
+      $('agwOut').innerHTML = `Auto Gen Weight (${r.method}): <b>${s.verts} đỉnh</b> · ${s.unweighted} đỉnh không weight · lệch tổng ${s.sumErr.toExponential(2)} · TB ${s.avgInf.toFixed(2)} xương/đỉnh · tối đa ${s.maxInf}`
+        + ` · gương L↔R lệch ${s.symmetryErr.toFixed(4)} (${s.symmetryPairs} cặp)` + (lk && lk.count != null ? ` · <b>rò weight ${lk.count} đỉnh</b>` : '')
+        + ` · ${r.ms.toFixed(0)} ms. Cọ 🖌 Cọ vẽ weight vẫn dùng được để chỉnh tay sau khi gen.`;
+      if (lk && lk.count != null && lk.count > 0) $('agwLeakOut').innerHTML = `Rò weight sau gen: ${lk.count} đỉnh — bấm “Chạy kiểm tra rò weight” để xem chi tiết theo cặp bộ phận, hoặc “Sửa rò weight” ở tab Bộ phận để gỡ.`;
+      else if (lk && lk.count === 0) $('agwLeakOut').innerHTML = '<span class="ok">Không có rò weight.</span>'; };
+    $('bAutoWeight').onclick = async () => { const sc = TS(); if (!sc) return; if (agwRunning) return status('Auto Gen Weight đang chạy…');
+      const G = AGW(); if (!G) { log('Auto Gen Weight: chưa nạp module AUTOGENWEIGHT (72_autogenweight.js)'); return status('Chưa nạp module Auto Gen Weight'); }
+      if (!sc.joints.length) { log('Rig đích chưa có xương — tạo xương ở tab 6 hoặc Auto Gen Skeleton trước'); return; }
+      if (!sc.meshes.length) { log('Rig đích không có mesh để gắn da'); return; }
+      agwRunning = true; agwToken = { cancelled: false }; $('bAutoWeight').disabled = true; $('agwCancel').disabled = false; status('Auto Gen Weight…');
+      try {
+        $('agwProg').textContent = '0% — chụp heatmap trước khi gen…'; agwBeforeShot = await agwShot();
+        U.wUndo.push(G.snapshot(sc)); if (U.wUndo.length > 30) U.wUndo.shift();   // nút "↶ Hoàn tác weight" có sẵn cũng hoàn tác được 1 lần gen
+        const r = await G.genWeightsAsync(sc, { ...agwOpts(), cancelToken: agwToken,
+          onProgress: (p, label) => { $('agwProg').textContent = p + '% — ' + label; } });
+        if (!r.ok) { U.wUndo.pop(); $('agwProg').textContent = ''; $('agwOut').textContent = (r.cancelled ? 'Đã huỷ Auto Gen Weight — đã khôi phục weight cũ.' : 'Auto Gen Weight lỗi: ' + (r.missing || []).join('; ')); log('Auto Gen Weight:', (r.missing || []).join('; ')); status(r.cancelled ? 'Đã huỷ, weight cũ đã khôi phục' : 'Lỗi Auto Gen Weight'); return; }
+        $('agwProg').textContent = '100% — chụp heatmap sau khi gen…';
+        const afterShot = await agwShot();
+        if (agwBeforeShot && afterShot) $('agwShots').innerHTML = `<div class="row"><figure style="flex:1"><img src="${agwBeforeShot}" style="width:100%"><figcaption>Heatmap TRƯỚC gen</figcaption></figure><figure style="flex:1"><img src="${afterShot}" style="width:100%"><figcaption>Heatmap SAU gen</figcaption></figure></div>`;
+        else if (afterShot) $('agwShots').innerHTML = `<figure><img src="${afterShot}" style="width:100%"><figcaption>Heatmap SAU gen</figcaption></figure>`;
+        agwShow(r); $('agwProg').textContent = ''; paintCache = null; TI().hgt = null; VIEW.refresh(TI(), true);
+        log(`Auto Gen Weight (${r.method}): ${r.stats.verts} đỉnh, ${r.stats.unweighted} không weight, lệch tổng ${r.stats.sumErr.toExponential(2)}, rò ${r.stats.leaks.count != null ? r.stats.leaks.count : '?'} đỉnh, ${r.ms.toFixed(0)} ms`); status('Đã Auto Gen Weight');
+      } catch (e) { log('Auto Gen Weight lỗi:', e.message); status('Lỗi Auto Gen Weight'); }
+      finally { agwRunning = false; agwToken = null; $('bAutoWeight').disabled = false; $('agwCancel').disabled = true; } };
+    $('agwCancel').onclick = () => { if (agwToken) { agwToken.cancelled = true; $('agwProg').textContent += ' (đang huỷ — có hiệu lực sau bước bind…)'; } };
+    $('agwHeat').onclick = async () => { const sc = TS(); if (!sc || !sc.meshes.length) return; const G = AGW();
+      if (!agwBeforeShot) { status('Chụp heatmap TRƯỚC…'); agwBeforeShot = await agwShot();
+        if (agwBeforeShot) { $('agwShots').innerHTML = `<figure><img src="${agwBeforeShot}" style="width:100%"><figcaption>Heatmap TRƯỚC gen — bấm “✨ Auto Gen Weight” rồi bấm lại nút này để chụp SAU</figcaption></figure>`;
+          const ph = G ? G.previewHeat(sc, U.sel != null ? sc.joints.indexOf(U.sel) : 0) : null;
+          if (ph && ph.ok) $('agwOut').textContent = `Heatmap TRƯỚC gen — xương ${ph.boneName}: TB weight ${ph.meanW.toFixed(3)} · max ${ph.maxW.toFixed(2)} · ${ph.covered}/${ph.verts} đỉnh có weight > 0,05.`; status('Đã chụp heatmap trước'); }
+        else status('Không chụp được heatmap'); return; }
+      status('Chụp heatmap SAU…'); const afterShot = await agwShot();
+      if (afterShot) { $('agwShots').innerHTML = `<div class="row"><figure style="flex:1"><img src="${agwBeforeShot}" style="width:100%"><figcaption>Heatmap TRƯỚC gen</figcaption></figure><figure style="flex:1"><img src="${afterShot}" style="width:100%"><figcaption>Heatmap SAU gen</figcaption></figure></div>`;
+        const ph = G ? G.previewHeat(sc, U.sel != null ? sc.joints.indexOf(U.sel) : 0) : null;
+        if (ph && ph.ok) $('agwOut').textContent = `Heatmap SAU gen — xương ${ph.boneName}: TB weight ${ph.meanW.toFixed(3)} · max ${ph.maxW.toFixed(2)} · ${ph.covered}/${ph.verts} đỉnh có weight > 0,05.`;
+        agwBeforeShot = null; status('Đã chụp heatmap trước/sau'); }
+      else status('Không chụp được heatmap'); };
+    $('agwLeak').onclick = () => { const sc = TS(); if (!sc || typeof PARTS === 'undefined') { $('agwLeakOut').textContent = 'Chưa có module kiểm tra rò weight (PARTS).'; return; }
+      const r = PARTS.leaks(sc); const by = {}; for (const x of r.list) { const k = PARTS.NAME[x.own] + ' ← ' + x.who.map(w => PARTS.NAME[w]).join('+'); by[k] = (by[k] || 0) + 1; }
+      $('agwLeakOut').innerHTML = r.count ? `<span class="bad">Rò weight: ${r.count} đỉnh</span><br>` + Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, v]) => `${A.esc(k)}: ${v}`).join('<br>') : '<span class="ok">Không có rò weight giữa tay ↔ chân, trái ↔ phải, đầu ↔ chân.</span>';
+      log(`Auto Gen Weight — kiểm tra rò weight: ${r.count} đỉnh`); };
+  }
   const wEdit = (fn, label) => { const sc = TS(); if (!sc || !sc.meshes.length) return; U.wUndo.push(sc.meshes.map(m => ({ j: Uint16Array.from(m.jnt), w: Float32Array.from(m.wgt) }))); const r = fn(sc); VIEW.refresh(TI(), true); paintCache = null; status(label + (r != null ? ': ' + (typeof r === 'object' ? JSON.stringify(r) : r) : '')); };
   $('bWSmooth').onclick = () => wEdit(sc => { RIG.smoothWeights(sc, val('wSmIt'), 0.5); }, 'Đã làm mượt weight');
   $('bWSmoothB').onclick = () => { if (U.sel == null) return status('Chọn xương trước'); wEdit(sc => { RIG.smoothWeights(sc, val('wSmIt'), 0.5, sc.joints.indexOf(U.sel)); }, 'Làm mượt ' + TS().nodes[U.sel].name); };

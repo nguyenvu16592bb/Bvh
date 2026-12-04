@@ -78,13 +78,18 @@ const HAND2 = (() => {
 
   /* ---------------- gập từng đốt ---------------- */
   /* gập 1 ngón theo tỉ lệ từng đốt [gốc, giữa, ngọn] (0..1) + xoè; dùng trục gập
-     khung bàn tay của IKFK2 (cùng trục cho cả 3 đốt, như setFingerCurl). */
+     khung bàn tay của IKFK2 (cùng trục cho cả 3 đốt, như setFingerCurl).
+     v8 · Đội O — TUYỆT ĐỐI: về xoay nghỉ trước rồi mới áp giá trị đích (trước đây
+     xoay CỘNG DỒN từ tư thế hiện tại: bấm fist 2 lần = cong gấp đôi, bấm open sau
+     fist = không đổi gì vì cong 0° nên không xoay). Khớp được reset cũng tính vào
+     `touched` vì tư thế của nó đã được đặt lại theo preset. */
   function applyCurlMap(p, side, finger, fracs, o = {}) {
     const sc = p.sc, fn = cap(finger), fc = IKFK2.fingerChains(sc)[side] || {};
     const ch = fc[fn];
     if (!ch) return { ok: false, joints: [], missing: [`ngón ${fn} ${side === 'L' ? 'trái' : 'phải'}`] };
     const f = Array.isArray(fracs) ? fracs : [fracs, fracs, fracs];
     const touched = [], missing = [];
+    for (const j of ch) { p.r[j] = sc.nodes[j].r.slice(); p.t[j] = sc.nodes[j].t.slice(); touched.push(j); }
     // xoè trước (xoay đốt gốc quanh trục lòng bàn tay), gập sau — thứ tự như IKFK2
     if (o.spread) { const r = IKFK2.setFingerCurl(p, side, fn, 0, { spread: clamp01(o.spread) }); touched.push(...r.joints); missing.push(...(r.missing || [])); }
     const ca = IKFK2.curlAxis(sc, p, side, ch);
@@ -94,22 +99,32 @@ const HAND2 = (() => {
       if (Math.abs(ang) > 1e-9) { POSE.rotateWorld(p, j, ca.axis, ang * M.D2R); touched.push(j); } });
     return { ok: true, joints: [...new Set(touched)], missing };
   }
-  /* gập 1 ngón theo 1 tỉ lệ chung cho cả 3 đốt (đường tắt qua IKFK2) */
+  /* gập 1 ngón theo 1 tỉ lệ chung cho cả 3 đốt (đường tắt qua IKFK2).
+     Xoè mặc định giữ theo state (không truyền thì không đổi xoè hiện tại). */
   function setCurl(p, side, finger, fracs, o = {}) {
     const sc = p.sc, touched = [], missing = [];
     for (const s of sidesOf(side)) {
       const names = finger === 'all' ? FINGERS : [cap(finger)];
-      for (const fn of names) { const r = applyCurlMap(p, s, fn, fracs, o); touched.push(...r.joints); missing.push(...r.missing);
+      const spread = o.spread ?? st(sc).spread[s] ?? 0;
+      for (const fn of names) { const r = applyCurlMap(p, s, fn, fracs, { spread }); touched.push(...r.joints); missing.push(...r.missing);
         if (r.ok) st(sc).curl[s][fn] = (Array.isArray(fracs) ? fracs : [fracs, fracs, fracs]).map(v => clamp01(v)); }
     }
     return { ok: touched.length > 0, joints: [...new Set(touched)], missing };
   }
-  /* chỉ xoè ngón (không đổi độ cong): 0 = khép sát, 1 = xoè hết (15° × hệ số ngón) */
+  /* chỉ xoè ngón (không đổi độ cong): 0 = khép sát, 1 = xoè hết (15° × hệ số ngón).
+     Giữ nguyên độ cong hiện tại bằng cách đo rồi áp lại cùng spread mới
+     (applyCurlMap đã tuyệt đối nên không cộng dồn xoè khi bấm nhiều lần). */
   function setSpread(p, side, spread01, o = {}) {
     const sc = p.sc, touched = [], missing = [];
     for (const s of sidesOf(side)) {
       const names = o.finger && o.finger !== 'all' ? [cap(o.finger)] : FINGERS;
-      for (const fn of names) { const r = IKFK2.setFingerCurl(p, s, fn, 0, { spread: clamp01(spread01) }); touched.push(...r.joints); missing.push(...(r.missing || [])); }
+      for (const fn of names) {
+        const cur = fingerCurlAboutAxis(p, s, fn);
+        const max = (IKFK2.st(sc).fingerMax[fn] || [90, 100, 70]);
+        const fracs = cur.ok ? cur.angles.map((a, i) => clamp01(a / max[i])) : [0, 0, 0];
+        const r = applyCurlMap(p, s, fn, fracs, { spread: clamp01(spread01) });
+        touched.push(...r.joints); missing.push(...r.missing);
+      }
       st(sc).spread[s] = clamp01(spread01);
     }
     return { ok: touched.length > 0, joints: [...new Set(touched)], missing, spread: clamp01(spread01) };
@@ -151,9 +166,35 @@ const HAND2 = (() => {
     return { ok: touched.length > 0, joints: [...new Set(touched)], missing, report };
   }
 
+  /* gập cổ tay hiện tại (°) — chiếu xoay tương đối của khớp tay lên trục gập
+     (cùng phép tách twist như fingerCurlAboutAxis). CHÚ Ý: phép chiếu này lẫn
+     cả xoay hướng do IK đặt khi trục gập gần song song trục xoay đó (vd. IK
+     xoay nắm 45° yaw quanh Y, trục gập hòa thượng gần song song Y → đo được
+     ~31° "gập" giả). wristFlex dùng state để phát hiện trường hợp này. */
+  function wristFlexDeg(p, side) {
+    const sc = p.sc, R = SK.roles(sc), h = R['hand_' + side];
+    if (h == null) return null;
+    const fc = IKFK2.fingerChains(sc)[side] || {}, ch = fc.Middle || fc.Index;
+    if (!ch) return null;
+    const prest = POSE.fromRest(sc);
+    const ca = IKFK2.curlAxis(sc, prest, side, ch);
+    if (!ca) return null;
+    const W0 = SK.worldRest(sc);
+    let q = M.qmul(M.qconj(sc.nodes[h].r), p.r[h]);
+    if (q[3] < 0) q = q.map(v => -v);
+    const aLocal = M.m3v(M.m3T(M.m4rot3(W0[h])), ca.axis);
+    return 2 * Math.atan2(M.dot([q[0], q[1], q[2]], aLocal), q[3]) * M.R2D;
+  }
+
   /* ---------------- gập cổ tay ---------------- */
   /* gập cổ tay quanh trục gập khung bàn tay (+ = gập về lòng bàn tay, kẹp ±30°).
-     Không xoay quanh trục cẳng tay nên không tạo xoắn cổ tay (ARMS wrist_twist). */
+     Không xoay quanh trục cẳng tay nên không tạo xoắn cổ tay (ARMS wrist_twist).
+     v8 · Đội O — TUYỆT ĐỐI theo hiệu số đo được (trước đây xoay cộng dồn:
+     preset có wrist 5–10° bấm 2 lần = 10–20°). Không reset khớp tay về nghỉ
+     (giữ nguyên hướng cổ tay do IK đặt — vd. IKFK3 gọi applyPreset sau khi
+     giải hướng nắm). Ngoại lệ: nếu gập đo được lệch state > 15° thì phép đo
+     đã lẫn xoay hướng do IK đặt (AH check 4: IK xoay nắm 45° yaw → đo ~31°)
+     nên xoay theo delta như v7 thay vì "sửa" ngược — tránh phá hướng nắm. */
   function wristFlex(p, side, deg, o = {}) {
     const sc = p.sc, touched = [], missing = [];
     for (const s of sidesOf(side)) {
@@ -164,7 +205,11 @@ const HAND2 = (() => {
       if (ch) { const ca = IKFK2.curlAxis(sc, p, s, ch); if (ca) axis = ca.axis; }
       if (!axis) { const F = POSE.frontOf(sc); axis = M.norm(M.cross([0, 1, 0], F)); }
       const ang = clampD(deg, -30, 30);
-      if (Math.abs(ang) > 1e-9) { POSE.rotateWorld(p, hand, axis, ang * M.D2R); touched.push(hand); }
+      const cur = wristFlexDeg(p, s);
+      const state = st(sc).wrist[s] ?? 0;
+      // đo lẫn xoay IK (|cur − state| > 15°) → delta; ngược lại tuyệt đối theo hiệu số
+      const dAng = (cur != null && Math.abs(cur - state) > 15) ? ang : ang - (cur == null ? 0 : cur);
+      if (Math.abs(dAng) > 1e-9) { POSE.rotateWorld(p, hand, axis, dAng * M.D2R); touched.push(hand); }
       st(sc).wrist[s] = ang;
     }
     return { ok: touched.length > 0, joints: [...new Set(touched)], missing };
@@ -200,10 +245,11 @@ const HAND2 = (() => {
       S2.preset[s] = name; S2.grip[s] = grip; S2.spread[s] = spread; S2.thumbOpp[s] = opp; S2.wrist[s] = wrist; S2.swingAmp[s] = d.swingAmp;
       S2.curl[s] = Object.fromEntries(FINGERS.map(fn => [fn, (d.curl[fn] || [0, 0, 0]).map(f => clamp01(f + grip * (1 - f)))]));
     }
-    // ok=true cả khi không có khớp nào cần xoay (vd. preset 'point' trên rig chỉ
-    // có ngón trỏ: trỏ giữ thẳng là đúng tư thế, không có gì để xoay) — miễn là
-    // bên đó có ngón; noop=true báo trường hợp này cho UI/kiểm thử.
-    const noop = touched.length === 0 && anyFingers;
+    // v8 · Đội O: preset nay TUYỆT ĐỐI (applyCurlMap về nghỉ trước khi áp,
+    // wristFlex xoay theo hiệu số) nên bấm lại / bấm preset khác đều ra đúng tư
+    // thế đích; noop luôn false vì đặt lại khớp cũng là áp preset (khớp được
+    // reset nằm trong `touched`).
+    const noop = false;
     return { ok: touched.length > 0 || anyFingers, joints: [...new Set(touched)], missing, preset: name, noop,
       applied: { grip: lastGrip, spread: d.spread, thumbOpp: d.thumbOpp, wrist: d.wrist } };
   }
@@ -354,6 +400,18 @@ const HAND2 = (() => {
           if (Math.abs(wrist) > 1e-9) {
             const fc = IKFK2.fingerChains(sc)[s] || {}, ch = fc.Middle || fc.Index;
             let ax = lat; if (ch) { const ca = IKFK2.curlAxis(sc, p, s, ch); if (ca) ax = ca.axis; }
+            // v8 · Đội O: bỏ thành phần dọc trục cẳng tay khỏi trục vẩy — trục
+            // gập nghiêng theo ngón cong nghỉ (x ≈ −0,28 dọc cẳng tay) nên xoay
+            // quanh nó rò xoắn cẳng tay (Z loco: xoắn 0° → 6,3° > 5°); chỉ giữ
+            // phần gập thuần (vuông góc cẳng tay). Tính sau khi xoay cánh tay
+            // ở frame này để đúng trục cẳng tay hiện tại.
+            const lo = R['lowerarm_' + s];
+            if (lo != null) {
+              const Wc = POSE.world(p);
+              const fa = M.norm(M.sub(M.m4pos(Wc[h]), M.m4pos(Wc[lo])));
+              const ax2 = M.sub(ax, M.scl(fa, M.dot(ax, fa)));
+              if (M.len(ax2) > 1e-6) ax = M.norm(ax2);
+            }
             POSE.rotateWorld(p, h, ax, wrist * M.D2R); maxWrist = Math.max(maxWrist, Math.abs(wrist));
             if (Math.abs(flick[k]) > 1e-6) flickFrames++;
           }

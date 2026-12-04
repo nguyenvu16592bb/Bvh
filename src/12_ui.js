@@ -189,13 +189,49 @@
       const f = Math.min(S.frame, S.anim.n - 1); $('scrub').value = f; $('tcode').textContent = `${Math.round(f)} / ${S.anim.n - 1} · ${(f / S.anim.fps).toFixed(2)} s`;
       if (S.targetItem) VIEW.pose(S.targetItem, S.anim, f);
       for (const p of S.previews) if (p.anim) VIEW.pose(p.item, p.anim, Math.min(f / S.anim.fps * p.anim.fps, p.anim.n - 1));
-      // điểm mocap 3D: đặt quanh hông của rig đích, tỉ lệ theo chiều cao
+      // điểm mocap 3D: neo từng điểm vào khớp đã giải của rig đích — KHÔNG dùng một
+      // tỉ lệ chung H/1.7 quanh hông (giả định tỉ lệ cơ thể take = rig đích; hòa
+      // thượng chân ngắn/đầu to nên điểm bàn chân chìm 100–290 mm dưới đất, vòng
+      // đầu lệch ~400 mm sau mặt thật). Điểm trùng khớp thì đặt đúng khớp đã giải;
+      // đầu/ngón/gót–mũi lấy offset của take so với khớp neo, tỉ lệ theo đoạn
+      // xương nghỉ của đích / đoạn tương ứng của take (kẹp để nhân vật thường ~1,0
+      // không đổi); gót/mũi luôn đặt trên mặt đất (y = ground + độ nhấc của take).
       VIEW.overlay.points = []; VIEW.overlay.lines = [];
-      if (S.take && S.sol && S.activeClip < 0 && VIEW.opts.landmarks) { const k = Math.round(f), tk = S.take, pr = S.sol.prep; const W = S.targetItem.W; const hp = M.m4pos(W[pr.roles.hips]);
-        const hipsLM = M.mid(MOCAP.get(tk, k, 23), MOCAP.get(tk, k, 24)); const sc = pr.H / 1.7; const Ry = M.axisAngle([0, 1, 0], -(S.sol.yaw0 || 0));
-        const P = i => M.add(hp, M.scl(M.m3v(Ry, M.sub(MOCAP.get(tk, k, i), hipsLM)), sc));
-        for (let i = 0; i < 33; i++) VIEW.overlay.points.push([...P(i), 1, 1, 0.3, 1]);
-        for (const [a, b] of MOCAP.CONNECT) VIEW.overlay.lines.push([[...P(a), 1, 0.95, 0.3, 0.7], [...P(b), 1, 0.95, 0.3, 0.7]]);
+      if (S.take && S.sol && S.activeClip < 0 && VIEW.opts.landmarks) { const k = Math.round(f), tk = S.take, pr = S.sol.prep; const W = S.targetItem.W; const R = pr.roles; const Ry = M.axisAngle([0, 1, 0], -(S.sol.yaw0 || 0));
+        const G = i => MOCAP.get(tk, k, i);
+        const JP = r => (R[r] != null && W[R[r]] ? M.m4pos(W[R[r]]) : null);
+        const d = (a, b) => M.len(M.sub(a, b));
+        const ground = VIEW.overlay.ground ?? 0;
+        const P = new Array(33).fill(null);
+        const put = (i, p) => { if (p) P[i] = p; };
+        // (1) điểm trùng khớp giải phẫu → đặt đúng vị trí khớp đã giải
+        for (const [i, r] of [[11, 'shoulder_L'], [12, 'shoulder_R'], [13, 'lowerarm_L'], [14, 'lowerarm_R'], [15, 'hand_L'], [16, 'hand_R'], [23, 'upperleg_L'], [24, 'upperleg_R'], [25, 'lowerleg_L'], [26, 'lowerleg_R'], [27, 'foot_L'], [28, 'foot_R']]) put(i, JP(r));
+        // (2) đầu: neo ở điểm giữa hai tai của take → khớp đầu đã giải, nâng 0,08 m × tỉ lệ đầu
+        const headJ = JP('head');
+        if (headJ) { const hk = S.target.nodes[R.head].children.find(c => S.target.joints.includes(c));
+          const headLen = hk != null && pr.p0[hk] && pr.p0[R.head] ? d(pr.p0[hk], pr.p0[R.head]) : 0.15;
+          const sHead = M.clamp(headLen / 0.15, 0.8, 3); // 1,0 người thường · ~3,0 hòa thượng (xương đầu 0,72 m)
+          const earM = M.mid(G(7), G(8)), earT = M.add(headJ, [0, 0.08 * sHead, 0]);
+          for (let i = 0; i <= 10; i++) put(i, M.add(earT, M.scl(M.m3v(Ry, M.sub(G(i), earM)), sHead))); }
+        // (3) ngón tay: neo ở cổ tay đã giải, tỉ lệ theo bàn tay
+        for (const [s, w] of [['L', 15], ['R', 16]]) { const hj = JP('hand_' + s);
+          if (hj) { const fc = S.target.nodes[R['hand_' + s]].children.find(c => S.target.joints.includes(c));
+            const handLen = fc != null && pr.p0[fc] && pr.p0[R['hand_' + s]] ? d(pr.p0[fc], pr.p0[R['hand_' + s]]) : 0.1;
+            const sHand = M.clamp(handLen / 0.1, 0.8, 2.5);
+            for (const i of s === 'L' ? [17, 19, 21] : [18, 20, 22]) put(i, M.add(hj, M.scl(M.m3v(Ry, M.sub(G(i), G(w))), sHand))); } }
+        // (4) gót/mũi chân: neo ở cổ chân đã giải, ngang theo bàn chân, y trên mặt đất
+        const takeGround = Math.min(G(29)[1], G(30)[1], G(31)[1], G(32)[1]);
+        const footLenT = (d(G(31), G(29)) + d(G(32), G(30))) / 2;
+        const footLenD = pr.sole && pr.sole.L ? M.len(M.sub(pr.sole.L.tip, pr.sole.L.heel)) : footLenT;
+        const sFoot = footLenT > 1e-6 ? footLenD / footLenT : 1;
+        for (const [i, a, s] of [[29, 27, 'L'], [30, 28, 'R'], [31, 27, 'L'], [32, 28, 'R']]) { const fj = JP('foot_' + s);
+          if (fj) { const off = M.m3v(Ry, M.sub(G(i), G(a))); const lift = Math.max(0, G(i)[1] - takeGround);
+            put(i, [fj[0] + off[0] * sFoot, ground + lift * sFoot, fj[2] + off[2] * sFoot]); } }
+        // (5) dự phòng: điểm nào chưa neo được (thiếu vai trò) thì dùng công thức cũ
+        const hp = JP('hips'); if (hp) { const hipsLM = M.mid(G(23), G(24)), sc = pr.H / 1.7;
+          for (let i = 0; i < 33; i++) if (!P[i]) P[i] = M.add(hp, M.scl(M.m3v(Ry, M.sub(G(i), hipsLM)), sc)); }
+        for (let i = 0; i < 33; i++) if (P[i]) VIEW.overlay.points.push([...P[i], 1, 1, 0.3, 1]);
+        for (const [a, b] of MOCAP.CONNECT) if (P[a] && P[b]) VIEW.overlay.lines.push([[...P[a], 1, 0.95, 0.3, 0.7], [...P[b], 1, 0.95, 0.3, 0.7]]);
         for (const s of ['L', 'R']) if (S.sol.contact[s][k]) { const fp = M.m4pos(W[pr.roles['foot_' + s]]); VIEW.overlay.points.push([fp[0], VIEW.overlay.ground ?? 0, fp[2], 0.3, 1, 0.4, 1]); } }
       if ($('vFollow').checked && S.targetItem && S.targetItem.W && S.sol) { const hp = M.m4pos(S.targetItem.W[S.sol.prep.roles.hips]); VIEW.cam.tgt = [VIEW.cam.tgt[0] * 0.9 + hp[0] * 0.1, VIEW.cam.tgt[1], VIEW.cam.tgt[2] * 0.9 + hp[2] * 0.1]; }
       // video đồng bộ
@@ -211,7 +247,37 @@
   requestAnimationFrame(tick);
   // khởi động: rig Mixamo dựng sẵn + mẫu đi bộ để có gì xem ngay
   /* nhân vật chuẩn: hòa thượng chibi (bản hoathuong2 của nhân vật trên Drive) nhúng sẵn */
-  function monkScene() { if (!window.MONK_GLB_B64) return null; const bin = atob(window.MONK_GLB_B64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); const sc = GLTF.parse(u.buffer); sc.name = 'hoathuong_chuan'; return sc; }
+  function monkScene() { if (!window.MONK_GLB_B64) return null; const bin = atob(window.MONK_GLB_B64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); const sc = GLTF.parse(u.buffer); sc.name = 'hoathuong_chuan'; fixMonkRestFeet(sc); return sc; }
+  /* P-U1 (Đội U, v8): tư thế nghỉ của file hoathuong2.glb sai — bàn chân chĩa ngoài ±20,8°.
+     Xoay khớp Foot 2 bên về yaw ±8° ở tư thế nghỉ (cùng đích như LEGCLIPFIX.fix) RỒI tính
+     lại sc.ibm từ worldRest mới — KHÔNG được chỉ đổi nodes[].r (skin sẽ vỡ).
+     Xoay trong không gian thế giới quanh Y tại cổ chân: qwNew = qY(dYaw) * qwOld,
+     rồi đổi về local: qLocalNew = conj(qwParent) * qwNew. An toàn: thiếu vai trò
+     chân thì bỏ qua, lỗi thì giữ file gốc, không làm sập loadMonk. Skin ở nghỉ
+     không đổi vì W*ibm = I sau khi tính lại ibm. */
+  function fixMonkRestFeet(sc) {
+    try {
+      const R = SK.roles(sc); if (R.foot_L == null || R.foot_R == null || R.toe_L == null || R.toe_R == null) return;
+      const W = SK.worldRest(sc);
+      let changed = false;
+      for (const [s, ft, toe] of [['L', R.foot_L, R.toe_L], ['R', R.foot_R, R.toe_R]]) {
+        const ank = M.m4pos(W[ft]), tp = M.m4pos(W[toe]);
+        const fd = [tp[0] - ank[0], tp[1] - ank[1], tp[2] - ank[2]];
+        const yaw = Math.atan2(fd[0], fd[2]) * 180 / Math.PI;
+        const target = (s === 'L' ? 1 : -1) * 8;
+        const dYaw = target - yaw;
+        if (Math.abs(dYaw) < 0.05) continue;
+        const qwOld = M.m32q(M.m4rot3(W[ft]));
+        const half = dYaw * M.D2R / 2, qY = [0, Math.sin(half), 0, Math.cos(half)];
+        const qwNew = M.qmul(qY, qwOld);
+        const par = sc.nodes[ft].parent;
+        const qwPar = par != null ? M.m32q(M.m4rot3(W[par])) : [0, 0, 0, 1];
+        sc.nodes[ft].r = M.qmul(M.qconj(qwPar), qwNew);
+        changed = true;
+      }
+      if (changed) { const W2 = SK.worldRest(sc); sc.ibm = sc.joints.map(j => M.m4inv(W2[j])); }
+    } catch (e) { /* P-U1 bỏ qua khi lỗi — giữ file gốc */ }
+  }
   async function loadMonk(playClip = 'Walk') { const sc = monkScene(); if (!sc) return false; await setTarget(sc); S.clips = (sc.anims || []).map(a => ({ ...a, name: a.name })); renderClips();
     const a = S.clips.find(c => c.name === playClip) || S.clips[0]; if (a) { S.anim = a; S.sol = null; S.activeClip = S.clips.indexOf(a); S.frame = 0; $('scrub').max = a.n - 1; enable(); for (const f of S.onAnim) f(a); } return true; }
   function playClip(name) { const a = S.clips.find(c => c.name === name) || S.clips[0]; if (!a) return; S.anim = a; S.sol = null; S.activeClip = S.clips.indexOf(a); S.frame = 0; $('scrub').max = a.n - 1; enable(); renderClips(); for (const f of S.onAnim) f(a); }
