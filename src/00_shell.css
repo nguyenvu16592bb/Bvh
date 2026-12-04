@@ -1,0 +1,113 @@
+
+:root{--bg:#0f1115;--panel:#171a21;--panel2:#1d212a;--line:#2a2f3a;--txt:#e7e9ee;--mut:#9aa3b2;--acc:#5aa9ff;--acc2:#7ee0b5;--warn:#f2c14e;--fail:#ff6b6b;--pass:#4fd08a;--info:#8aa4ff;
+  --r:10px;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:14px/1.45 var(--sans)}
+button,select,input,textarea{font:inherit;color:inherit}
+header{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#141821,#11141a);position:sticky;top:0;z-index:5}
+header h1{font-size:16px;margin:0;font-weight:650;letter-spacing:.2px}header h1 small{color:var(--mut);font-weight:500;margin-left:6px}
+.pill{margin-left:auto;padding:3px 10px;border-radius:99px;background:#1f2633;color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}
+main{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:0;height:calc(100% - 49px)}
+.stage{display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--line)}
+.views{flex:1;display:grid;grid-template-columns:1fr;grid-template-rows:1fr;min-height:0;position:relative}
+.views.withvid{grid-template-columns:1fr 1fr}
+.vp{position:relative;min-height:0;min-width:0}
+#gl{width:100%;height:100%;display:block;touch-action:none;background:#1a1d23}
+.vidbox{position:relative;background:#000;display:none;min-height:0}.views.withvid .vidbox{display:block}
+#vid,#ov2d{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.tb{position:absolute;left:8px;top:8px;display:flex;flex-wrap:wrap;gap:4px;max-width:calc(100% - 16px)}
+.tb label{background:rgba(20,24,32,.78);border:1px solid var(--line);padding:3px 7px;border-radius:7px;font-size:12px;cursor:pointer;user-select:none;display:flex;gap:4px;align-items:center}
+/* Đội L (v8): nút chụp frame nhanh, luôn thấy trên viewport — bấm là chụp ngay,
+   gọi lại đúng handler #bCapOne (tab 5) nên không nhân đôi logic chụp/tải ảnh. */
+.tb button.capquick{background:rgba(20,24,32,.85);border:1px solid var(--acc);padding:3px 7px;border-radius:7px;font-size:12px;cursor:pointer;color:var(--txt);font-weight:650;flex:none;white-space:nowrap}
+.legend{position:absolute;right:8px;bottom:8px;font-size:11px;color:var(--mut);background:rgba(20,24,32,.7);padding:4px 8px;border-radius:7px;max-width:60%}
+.timeline{display:flex;align-items:center;gap:8px;padding:8px 10px;border-top:1px solid var(--line);background:var(--panel)}
+.timeline input[type=range]{flex:1;accent-color:var(--acc)}
+.tbtn{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer;min-width:38px}
+.tbtn:hover{border-color:#3b4250}.mono{font-family:var(--mono);font-size:12px;color:var(--mut);white-space:nowrap}
+aside{display:flex;flex-direction:column;min-height:0;background:var(--panel)}
+.tabs{display:flex;overflow-x:auto;border-bottom:1px solid var(--line);scrollbar-width:none}
+.tabs button{flex:0 0 auto;background:none;border:0;border-bottom:2px solid transparent;padding:10px 12px;color:var(--mut);cursor:pointer;font-weight:600}
+.tabs button.on{color:var(--txt);border-bottom-color:var(--acc)}
+.pane{display:none;overflow:auto;padding:12px 14px 30px;flex:1}.pane.on{display:block}
+h3{font-size:13px;margin:16px 0 8px;color:#cfd5df;text-transform:uppercase;letter-spacing:.6px}h3:first-child{margin-top:4px}
+.row{display:flex;gap:8px;align-items:center;margin:6px 0;flex-wrap:wrap}.row>label{color:var(--mut);min-width:118px}
+.row input[type=number],.row select,.row input[type=text]{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 8px;min-width:0;flex:1}
+.row input[type=range]{flex:1;accent-color:var(--acc)}
+.btn{background:var(--acc);color:#071425;border:0;border-radius:8px;padding:8px 12px;font-weight:650;cursor:pointer}
+.btn.sec{background:var(--panel2);color:var(--txt);border:1px solid var(--line)}.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.ok{background:var(--acc2)}
+.file{display:block;width:100%;padding:10px;border:1px dashed #3a4150;border-radius:9px;background:#151922;color:var(--mut);cursor:pointer}
+.note{color:var(--mut);font-size:12.5px;background:#141822;border:1px solid var(--line);border-radius:9px;padding:8px 10px;margin:8px 0}
+.note b{color:var(--txt)}
+.prog{height:6px;background:#222733;border-radius:6px;overflow:hidden;margin:8px 0}.prog>i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--acc2));transition:width .15s}
+table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:top}th{color:var(--mut);font-weight:600}
+.st{font-weight:700;font-size:11px;padding:1px 6px;border-radius:5px}.PASS{color:#062;background:var(--pass)}.WARN{color:#3a2a00;background:var(--warn)}.FAIL{color:#fff;background:var(--fail)}.INFO{color:#0b1440;background:var(--info)}
+.roles td:first-child{color:var(--mut);white-space:nowrap}
+.cliplist .clip{display:flex;gap:6px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:8px;margin:5px 0;background:var(--panel2)}
+.clip.on{border-color:var(--acc)}.clip input{flex:1;background:transparent;border:0;border-bottom:1px dashed #3a4150;padding:2px}
+.score{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}.score div{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:6px 10px;font-size:12px}
+.score b{font-size:18px;display:block}
+#log{height:110px;overflow:auto;font:12px/1.4 var(--mono);color:#a9b3c3;padding:6px 10px;border-top:1px solid var(--line);background:#0c0e12;white-space:pre-wrap}
+.k{font-family:var(--mono);background:#11151c;border:1px solid var(--line);border-radius:5px;padding:0 4px;font-size:12px}
+.formula{font-family:var(--mono);font-size:12px;background:#11151c;border:1px solid var(--line);border-radius:8px;padding:8px;white-space:pre-wrap;color:#cfe3ff}
+
+.bodymap{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin:8px 0;grid-auto-rows:minmax(40px,auto)}
+.bodymap button{border:1px solid var(--line);background:#1a1f2a;color:var(--txt);border-radius:8px;font-size:11px;padding:4px 3px;cursor:pointer;line-height:1.2;overflow:hidden;text-overflow:ellipsis}
+.bodymap button small{display:block;color:var(--mut);font:10px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bodymap button.ok{border-color:#2f8f5b;background:#15281f}.bodymap button.miss{border-color:#9a3a3a;background:#2a1717}.bodymap button.armed{outline:2px solid var(--acc);background:#1b2f4d}
+.rmrow{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:3px 6px;align-items:center}.rmrow select{width:100%;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:6px;font:11px var(--mono)}
+/* Bảng ảnh chụp frame (tab 5): lưới riêng từng ô, không dùng vị trí tuyệt đối.
+   Đội H (v7): mỗi ô là 1 figure trong grid — khoảng cách rõ ràng, ảnh co theo ô,
+   không tràn/đè lên ô khác ở mọi bề rộng (kể cả màn điện thoại hẹp). */
+#capGal{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:8px 0;align-items:start}
+#capGal figure{position:static;min-width:0;margin:0;background:#11151c;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#capGal img{width:100%;height:auto;display:block;cursor:zoom-in;opacity:1;filter:none}
+#capGal figcaption{display:flex;justify-content:space-between;align-items:center;gap:6px;font:11px var(--mono);color:var(--mut);padding:4px 6px}
+#capGal figcaption span{min-width:0;overflow-wrap:anywhere}
+#capGal .capdel{flex:none;padding:1px 7px;min-width:0;font-size:12px}
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:8px 0}.gallery figure{margin:0;background:#11151c;border:1px solid var(--line);border-radius:8px;overflow:hidden}.gallery img{width:100%;display:block;cursor:zoom-in}.gallery figcaption{font:11px var(--mono);color:var(--mut);padding:4px 6px}
+/* thanh cuộn luôn hiện cho menu phải */
+.pane{overflow-y:scroll;scrollbar-width:auto;scrollbar-color:#566074 #12151c;scroll-behavior:smooth}
+.pane::-webkit-scrollbar{width:12px}.pane::-webkit-scrollbar-track{background:#12151c;border-left:1px solid var(--line)}
+.pane::-webkit-scrollbar-thumb{background:#4a5468;border-radius:8px;border:2px solid #12151c}.pane::-webkit-scrollbar-thumb:hover{background:#6a7690}
+#log::-webkit-scrollbar{width:10px}#log::-webkit-scrollbar-thumb{background:#3a4252;border-radius:6px}
+.tabs{flex-wrap:wrap}.tabs button{padding:8px 10px}
+details.sec{border:1px solid var(--line);border-radius:10px;margin:10px 0;background:#151922}
+details.sec>summary{cursor:pointer;padding:9px 12px;font-weight:650;font-size:13px;color:#d9dfe9;list-style:none;display:flex;align-items:center;gap:8px}
+details.sec>summary::before{content:'▸';color:var(--acc);transition:transform .15s}details.sec[open]>summary::before{transform:rotate(90deg)}
+details.sec>div{padding:2px 12px 10px}
+.rng{display:grid;grid-template-columns:112px 1fr 58px;gap:8px;align-items:center;margin:5px 0}.rng>span:first-child{color:var(--mut);font-size:13px}
+.rng input[type=range]{width:100%;accent-color:var(--acc)}.rng input[type=number]{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:3px 5px;font:12px var(--mono);color:var(--txt)}
+.btns{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.btns .btn{padding:7px 10px;font-size:13px}
+.btn.big{width:100%;padding:12px;font-size:15px}.btn.warn{background:var(--warn);color:#2a1d00}
+.modes{position:absolute;left:8px;bottom:8px;display:flex;flex-wrap:wrap;gap:4px;max-width:calc(100% - 16px)}
+.modes button{background:rgba(20,24,32,.85);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:6px 9px;font-size:12.5px;cursor:pointer;font-weight:600}
+.modes button.on{background:var(--acc);color:#071425;border-color:var(--acc)}.modes .sep{width:6px}
+.camv{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:3px}
+.camv button{background:rgba(20,24,32,.8);border:1px solid var(--line);color:var(--mut);border-radius:7px;padding:3px 7px;font-size:11.5px;cursor:pointer}
+.camv button:hover{color:var(--txt)}
+#brush{position:absolute;border:2px solid rgba(255,220,90,.9);border-radius:50%;pointer-events:none;display:none;box-shadow:0 0 0 1px rgba(0,0,0,.6)}
+#modeHint{position:absolute;left:50%;transform:translateX(-50%);bottom:50px;background:rgba(14,18,26,.85);border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-size:12px;color:#cfe3ff;display:none;max-width:70%;text-align:center}
+.iktab td{padding:4px 4px}.iktab input[type=range]{width:90px}
+.bonelist{max-height:180px;overflow-y:scroll;border:1px solid var(--line);border-radius:8px;background:#11151c;font:12px var(--mono)}
+.bonelist div{padding:3px 8px;cursor:pointer;white-space:nowrap}.bonelist div:hover{background:#1b2130}.bonelist div.on{background:#25406a;color:#fff}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:12.5px}.kv b{color:var(--mut);font-weight:500}
+@media (max-width:900px){#legend{display:none}
+  main{display:flex;flex-direction:column;height:calc(100vh - 49px);height:calc(100dvh - 49px)}
+  .stage{border-right:0;border-bottom:1px solid var(--line);height:47vh;height:47dvh;flex:none}
+  .views.withvid{grid-template-columns:1fr;grid-template-rows:1fr 1fr}
+  aside{flex:1;min-height:0}#log{height:64px;flex:none}.pill{max-width:40vw}
+  .tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;
+    /* Đội L (v8): thanh tab dài 2363px trên màn 390px mà không có dấu hiệu cuộn —
+       tab "5 · Kiểm thử" nằm ngoài mép phải, user tưởng mất. Làm mờ mép phải để
+       báo còn tab nữa (không đổi hành vi cuộn, không đụng handler tab ở 12_ui.js). */
+    -webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
+  .pane{padding:10px 10px 40px}
+  #capGal{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+  .tb{gap:3px;flex-wrap:nowrap;overflow-x:auto;left:6px;right:6px;max-width:none;scrollbar-width:none}.tb label{padding:2px 6px;font-size:11px;flex:none}
+  .camv{top:38px;left:6px;right:6px;flex-direction:row;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.camv button{flex:none;font-size:11px;padding:2px 7px}
+  .modes{left:6px;right:6px;bottom:6px;flex-wrap:nowrap;overflow-x:auto;max-width:none;scrollbar-width:none}.modes button{padding:6px 8px;font-size:12px;flex:none}
+  header h1 small{display:none}#modeHint{bottom:auto;top:68px;max-width:94%;font-size:11px;padding:3px 8px}.timeline{padding:6px 8px}.rng{grid-template-columns:96px 1fr 54px}}
+  .ptchips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.ptchip{display:flex;align-items:center;gap:4px;padding:3px 6px;border-radius:8px;background:#1b2230;border:1px solid #2b3445;font-size:12px}
+  .ptchip i{width:12px;height:12px;border-radius:3px;display:inline-block}.ptchip button{padding:1px 5px;font-size:11px}.ptlab{position:absolute;pointer-events:none;font:600 11px sans-serif;padding:1px 5px;border-radius:6px;background:rgba(10,12,18,.7);transform:translate(-50%,-50%);white-space:nowrap}
+  .pttab{border-collapse:collapse;font-size:11px;width:100%}.pttab td,.pttab th{border-bottom:1px solid #2a3140;padding:2px 4px;text-align:right}.pttab td:first-child,.pttab th:first-child{text-align:left}
