@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    13_ui_rig.js — giao diện tab 6 · Xương, 7 · Da & weight, 8 · IK / FK và các chế độ viewport
    (👁 xem/chọn · ⟳ FK vòng xoay · ✥ IK tay nắm + cực · ⇕ dời gốc · 🦴 chỉnh khớp lúc nghỉ · 🖌 cọ weight),

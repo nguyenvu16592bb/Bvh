@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    42_aifix.js — SỬA LỖI AUTO-RIG GEN AI (Đội J)
    Phát hiện + sửa 7 loại lỗi rig do AI tạo ra, chạy trên rig đang nạp (S.target):

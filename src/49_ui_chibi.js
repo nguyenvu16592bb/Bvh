@@ -1,3 +1,4 @@
+"use strict";
 /* 49_ui_chibi.js — giao diện “Hiệu chuẩn chibi” (CHIBI, Đội N)
    Không sửa shell: tự tạo 1 mục <details> rồi gắn vào tab “Giải & lọc” (#p-solve) sẵn có.
    Nút: đo tỉ lệ + hiệu chuẩn clip · giải lại với hiệu chuẩn chibi · đo sau retarget ·

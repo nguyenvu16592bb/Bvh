@@ -1,3 +1,4 @@
+"use strict";
 /* 25_ui_bvhexport.js — giao diện tab “Xuất BVH” (tạo tab + pane bằng JS, không sửa shell)
    Mẫu theo 23_ui_parts.js: IIFE chạy sau 12_ui.js, dùng A = window.BVHAPP.
    Tab mới: <button data-t="bvh"> trong #tabs + <div class="pane" id="p-bvh"> —

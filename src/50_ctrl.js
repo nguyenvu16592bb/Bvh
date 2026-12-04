@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    50_ctrl.js — CONTROL RIG MỞ RỘNG (Đội O, v7) — module CTRL2
    Hệ điều khiển cho người làm animation, xây trên API đã có, KHÔNG viết lại solver:

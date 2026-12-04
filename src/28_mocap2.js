@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    28_mocap2.js — MOCAP VIDEO MỞ RỘNG (Đội C, v7): tay · mặt/đầu · chất lượng tracking ·
    cắt video · hàng loạt · hiệu chuẩn tỉ lệ · T/A-pose · khoá chân v2 · mocap → BVH ·

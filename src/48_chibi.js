@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    48_chibi.js — CÔNG THỨC RETARGET CHO CHIBI THẤP LÙN (Mixamo / Tripo) — Đội N, v7
    Lớp hiệu chuẩn chạy TRƯỚC solve (CHIBI.applyPre: co tỉ lệ take nguồn về đúng tỉ lệ

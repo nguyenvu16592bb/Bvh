@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    08_render.js — viewport WebGL2 tự viết (không cần three.js): skin trên GPU (ma trận xương qua
    texture RGBA32F), ánh sáng bán cầu + texture màu, lưới sàn, khung xương (đường / bát diện), trục xương,

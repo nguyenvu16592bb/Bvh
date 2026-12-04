@@ -1,3 +1,4 @@
+"use strict";
 /* 35_ui_rigcheck.js — giao diện 2 tab (Đội F2), tạo tab + pane bằng JS, không sửa shell
    Tab 1 "Kiểm tra Rig": đúng trạng thái tool thật 3DLabTools — REVIEW / CHƯA CHẠY /
    CHƯA KIỂM TRA / Đang chờ / Hoàn thành; KHÔNG nhãn FAIL, KHÔNG trường T/A.

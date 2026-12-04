@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    04_bvh.js — đọc / ghi BVH
    Ghi: tư thế nghỉ = tư thế nghỉ của rig đích, trục thế giới (xoay nghỉ = đơn vị):

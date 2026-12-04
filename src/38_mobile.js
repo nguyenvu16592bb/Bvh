@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    38_mobile.js — Đội H2: bật/tắt mọi cửa sổ/panel trên điện thoại (module MOBILE).
    - Quét DOM lúc chạy (không hardcode danh sách tab) → tự nhận cả tab/pane mà các đội

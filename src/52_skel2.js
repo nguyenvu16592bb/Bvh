@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    52_skel2.js — Đội P: SKELETON MỞ RỘNG (module SKEL2)
    Hiển thị + quản lý xương cho trang bvh.html. CHỈ đọc/ghi qua API đã có:

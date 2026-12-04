@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    44_monkfix.js — SỬA LỖI THẬT ĐANG CÓ TRÊN HÒA THƯỢNG (Đội K, v7)
    Áp cho ĐÚNG rig hòa thượng mẫu (33 khớp mixamorig + áo dài + clip ToanPhongCuoc_FBX),

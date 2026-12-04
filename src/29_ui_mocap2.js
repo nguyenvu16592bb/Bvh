@@ -1,3 +1,4 @@
+"use strict";
 /* 29_ui_mocap2.js — giao diện MOCAP MỞ RỘNG (Đội C, v7).
    IIFE, theo mẫu 23_ui_parts.js. Chỉ append khối mới vào các pane đã có (#p-src,
    #p-solve) lúc khởi tạo; KHÔNG sửa 00_shell.html hay file khác.

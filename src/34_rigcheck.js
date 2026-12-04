@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    34_rigcheck.js — KIỂM TRA RIG KIỂU 3DLABTOOLS (Đội F2)
    HAI BỀ MẶT RIÊNG, KHÔNG NHẦM LẪN:

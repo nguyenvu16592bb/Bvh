@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    27_ui_ikfk2.js — giao diện tab 8 · IK / FK mở rộng (Đội B, v7)
    IIFE, append các khối điều khiển mới vào #p-pose lúc khởi tạo (KHÔNG sửa shell).

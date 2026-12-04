@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    05_fbx.js — FBX nhị phân 7.4: đọc (cây node → Scene có mesh/skin/xương/animation)
    và ghi (xương + mesh skin + vật liệu + texture nhúng + nhiều clip), cấu trúc theo FBX của

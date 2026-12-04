@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    47_ui_autogen.js — giao diện "Auto Gen IK/FK AI" (Đội M, v7)
    IIFE, append khối điều khiển vào #p-pose lúc khởi tạo (KHÔNG sửa shell).

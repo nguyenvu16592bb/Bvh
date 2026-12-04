@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    12_pose.js — HỆ TƯ THẾ IK / FK
    pose = { sc, r[node] (quat cục bộ), t[node] (dời cục bộ) } — mọi thao tác làm trên pose rồi ghi vào frame của clip.

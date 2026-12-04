@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    07_solve.js — 33 điểm khớp → xoay xương của rig đích (Mixamo / Tripo / Unreal / model tải lên)
    Mỗi xương j: P_j = phép xoay "delta" trong trục thế giới so với tư thế nghỉ, world_j = P_j · R⁰_j

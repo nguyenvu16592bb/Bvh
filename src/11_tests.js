@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    09_tests.js — bộ kiểm thử chạy ngay trong trang
    A. Toán (quaternion, Euler ZXY/XYZ, aim, IK)            B. Đọc/ghi khứ hồi BVH · GLB · FBX

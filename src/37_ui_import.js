@@ -1,3 +1,4 @@
+"use strict";
 /* 37_ui_import.js — Đội G: giao diện tab “Nhập file” (GLB / FBX)
    Mẫu theo 25_ui_bvhexport.js / 35_ui_rigcheck.js: IIFE chạy sau 12_ui.js, dùng
    A = window.BVHAPP, tạo tab + pane bằng JS, không sửa 00_shell.html.

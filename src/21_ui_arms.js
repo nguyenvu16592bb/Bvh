@@ -1,3 +1,4 @@
+"use strict";
 /* 21_ui_arms.js — giao diện “Sửa tay” */
 (() => { const A = window.BVHAPP, S = A.S, $ = id => document.getElementById(id); if (!$('bArmFix')) return;
   const tgt = () => S.target; const out = h => { $('armOut').innerHTML = h; };

@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    24_bvhexport.js — XUẤT .BVH RIÊNG (tab “Xuất BVH”, module BVHEXPORT)
    Tách khỏi nút xuất chung BVH+GLB+FBX ở tab 4. Chỉ bọc / biến đổi anim rồi gọi

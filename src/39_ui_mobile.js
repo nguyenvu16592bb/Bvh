@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    39_ui_mobile.js — Đội H2: giao diện mobile — thanh dưới nhanh + nút nổi Ẩn hết.
    IIFE, theo mẫu 23_ui_parts.js. Chỉ tạo thêm DOM + nối vào API window.MOBILE

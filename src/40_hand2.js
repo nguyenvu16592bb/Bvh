@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    40_hand2.js — RIG TAY MỞ RỘNG (Đội I, v7): các dạng cầm nắm, vung tay, nắm đấm...
    Module HAND2 — logic thuần (không chạm DOM), xây trên IKFK2 + POSE + ARMS:

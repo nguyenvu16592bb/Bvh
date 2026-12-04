@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    36_import.js — Đội G: NHẬP FILE GLB / FBX làm rig đích
    • Chỉ bổ sung phần còn thiếu — KHÔNG viết lại parser: GLB dùng GLTF.parse (03),

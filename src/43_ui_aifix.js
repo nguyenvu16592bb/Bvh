@@ -1,3 +1,4 @@
+"use strict";
 /* 43_ui_aifix.js — giao diện “Sửa lỗi Auto-Rig Gen AI” (Đội J)
    Tạo tab + pane bằng JS (không sửa shell), mẫu theo 35_ui_rigcheck.js.
    Logic ở 42_aifix.js (window.BVHAPP.AIFIX). Chỉ chạy khi người dùng bấm nút. */

@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    51_ui_ctrl.js — giao diện Control Rig mở rộng (Đội O, v7)
    IIFE, append khối #c2box vào pane tab 8 (#p-pose, cạnh khối IK/FK) lúc khởi tạo

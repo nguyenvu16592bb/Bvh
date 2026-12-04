@@ -1,3 +1,4 @@
+"use strict";
 /* 45_ui_monkfix.js — giao diện “Sửa lỗi hòa thượng” (MONKFIX, Đội K)
    Không sửa shell: tự tạo 1 mục <details> rồi gắn vào tab “Da & weight” (#p-skin) sẵn có.
    Nút: đo trước/sau · áp bản sửa · hoàn tác sửa · tự áp khi nạp hòa thượng (bật/tắt) ·

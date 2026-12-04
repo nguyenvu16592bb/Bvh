@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    32_rigview.js — Đội E, v7: MỞ RỘNG RIG NGAY TRÊN VIEWPORT (module RIGVIEW)
    Làm trực tiếp trên viewport, chế độ riêng "🔧 Rig" (không đụng chế độ 🦴 Khớp cũ):

@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    10_ui.js — giao diện: nguồn (video / camera / mẫu / animation có sẵn / JSON), rig đích,
    giải & lọc, danh sách clip, xuất + xem lại file đã xuất, kiểm thử, phát lại đồng bộ video.

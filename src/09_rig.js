@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    11_rig.js — DỰNG XƯƠNG + GẮN DA
    • Bộ tạo xương theo tỉ lệ: người thường / anh hùng / trẻ em / lùn (dwarf) / chibi 3 · 2.5 · 2 · 1.5 đầu,

@@ -1,3 +1,4 @@
+"use strict";
 /* 23_ui_parts.js — giao diện “Bộ phận cơ thể” + lớp viewport (màu, hộp bao, nhãn, cô lập, ống kính) */
 (() => { const A = window.BVHAPP, S = A.S, $ = id => document.getElementById(id); if (!$('ptChips')) return;
   const TS = () => S.target, TI = () => S.targetItem, P = PARTS; const css = c => `rgb(${c.map(v => Math.round(v * 255)).join(',')})`; const out = h => { $('ptOut').innerHTML = h; };

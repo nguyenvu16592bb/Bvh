@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    03_gltf.js — đọc / ghi GLB (glTF 2.0 nhị phân). Đọc: mesh skin, vật gắn xương, vật liệu + ảnh,
    animation (lấy mẫu về frame cố định). Ghi: dựng từ Scene, hoặc giữ nguyên GLB gốc và thay animation.

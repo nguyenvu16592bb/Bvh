@@ -1,3 +1,4 @@
+"use strict";
 /* 53_ui_skel2.js — giao diện “🦴 Xương mở rộng” (Đội P), tạo tab + pane bằng JS,
    không sửa shell (mẫu 35_ui_rigcheck.js). IIFE chạy sau 12_ui.js, dùng A = window.BVHAPP.
    Nhãn xương vẽ bằng overlay div qua S.hooks + VIEW.project (mẫu 23_ui_parts.js).

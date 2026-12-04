@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    16_ui_ctrl.js — giao diện tab 9 (định nghĩa rig · hình điều khiển · remap · đổi tên) và phần mở rộng tab 8
    (giới hạn khớp, động lực phụ, trọng tâm, thư viện tư thế, chuyển tiếp), chế độ viewport ◇ Hình.

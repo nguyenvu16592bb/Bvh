@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    41_ui_hand2.js — giao diện tab 8 · RIG TAY MỞ RỘNG (Đội I, v7)
    IIFE, append khối điều khiển mới vào #p-pose lúc khởi tạo (KHÔNG sửa shell).

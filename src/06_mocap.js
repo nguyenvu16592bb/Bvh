@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    06_mocap.js — lấy 33 điểm khớp từ video bằng MediaPipe Pose Landmarker (chạy trong trình duyệt),
    làm sạch (lấp khoảng mất, lọc ngoại lai Hampel, One-Euro hai chiều), và bộ tạo chuyển động mẫu

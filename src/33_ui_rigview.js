@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    33_ui_rigview.js — giao diện “Rig trên viewport” (Đội E, v7)
    IIFE, theo mẫu 23_ui_parts.js / 25_ui_bvhexport.js: KHÔNG sửa shell — tự thêm nút

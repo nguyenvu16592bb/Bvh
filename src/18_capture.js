@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    18_capture.js — CHỤP FRAME + KIỂM THỬ HÌNH ẢNH
    • Chụp frame hiện tại (PNG), bảng frame (contact sheet) N ô có nhãn frame/giây, chụp góc trước/bên/trên.

@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    15_posex.js — IK / FK MỞ RỘNG
    • Giới hạn khớp người (độ, theo khung hình học xương: X gập, Y xoắn, Z dạng/khép) — áp khi kéo FK / IK, kẹp cả clip, báo vi phạm.

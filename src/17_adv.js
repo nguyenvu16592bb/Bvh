@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    17_adv.js — RIG NÂNG CAO
    • MODS: module xương gắn thêm vào rig bất kỳ (đuôi, cánh, áo choàng, váy, tóc, tai, ăng-ten, mắt, hàm,

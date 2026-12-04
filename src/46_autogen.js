@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    46_autogen.js — AUTO GEN IK/FK AI (Đội M, v7): tự phát hiện chuỗi chi, tự đặt
    cực + giới hạn khớp + blend FK↔IK + lớp IK sống, 1 lần bấm, trên rig đang nạp.

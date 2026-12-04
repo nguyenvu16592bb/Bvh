@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    30_viewport2.js — VIEWPORT2: mở rộng viewport rig/animation (Đội D, v7)
    • Chỉ chạy khi người dùng bật tính năng mới — mặc định không đổi hành vi viewport cũ.

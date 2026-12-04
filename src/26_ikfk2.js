@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    26_ikfk2.js — IK / FK MỞ RỘNG (Đội B, v7): ngón tay · chân · thân · cổ
    Module IKFK2 — logic thuần (không chạm DOM), dùng lại solver của POSE (twoBone /

@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    19_ui_adv.js — tab 10 · Nâng cao (Auto-Rig, Smart Rig, preset rig, module, ràng buộc, retarget hàng loạt, lăn chân)
    + chụp frame / kiểm thử hình ở tab 5.

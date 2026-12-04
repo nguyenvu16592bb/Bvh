@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    20_arms.js — TAY: ĐO (chuyển từ rigclaude_test.py của repo nguyenvu16592bb/Blender) + SỬA
    Đo mỗi clip, mỗi bên: quãng đi + tốc độ bàn tay, rung (hiệu cấp 2, mm @30fps), biên độ xoắn cổ tay quanh trục

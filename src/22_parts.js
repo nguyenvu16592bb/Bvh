@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    22_parts.js — BỘ PHẬN CƠ THỂ: phân biệt Đầu · Thân · Tay · Chân · Phụ kiện (tách trái / phải → 7 vùng)
    Xương: theo vai trò (SK.roles) → lan xuống con cháu → tên (tai, tóc, đuôi, cánh, vũ khí, tràng hạt, vạt áo…) →

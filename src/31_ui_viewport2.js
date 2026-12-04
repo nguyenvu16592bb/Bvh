@@ -1,3 +1,4 @@
+"use strict";
 /* 31_ui_viewport2.js — giao diện tab “Viewport 2” (Đội D, v7)
    Tạo tab + pane bằng JS, không sửa shell (mẫu 25_ui_bvhexport.js).
    Mọi điều khiển gọi VIEWPORT2 (30_viewport2.js); không đụng hành vi mặc định của viewport cũ.

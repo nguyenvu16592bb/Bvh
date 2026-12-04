@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    02_skel.js — vai trò xương (port từ rigclaude.py), bộ tên Mixamo/Tripo/Unreal/BVH,
    khung xương dựng sẵn (T-pose, nhìn +Z, trái = +X), ma-nơ-canh skin, tiện ích Scene

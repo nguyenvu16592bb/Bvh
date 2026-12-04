@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    14_ctrl.js — HÌNH ĐIỀU KHIỂN XƯƠNG · ĐỊNH NGHĨA RIG · REMAP
    • Hình điều khiển (bone shapes): vòng, vuông, thoi, lục giác, sao, cầu, hộp, mũi tên, 4 mũi tên, chữ thập, ghim,
