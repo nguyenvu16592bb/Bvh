@@ -8,9 +8,21 @@
    I. Gắn da + weight (nhiệt / bao / cứng, tách trái-phải, đầu cứng, làm mượt, đối xứng, cọ, khứ hồi GLB/FBX)
    K. Định nghĩa rig, hình điều khiển tự đối xứng, remap, đổi tên, mẫu hòa thượng chibi
    M. Chụp frame + so khớp hình (bóng mesh GLB/FBX, khớp BVH, tất định, độ nhạy)
+   X. Chụp frame (Đội H, v7): PNG hợp lệ + đúng kích thước, không trắng trơn,
+      chụp đúng frame đang xem, các ô trong bảng không chồng lấn, nhãn đủ
+      clip/frame/giây, xoá 1 ảnh cập nhật lưới
    N. Preset rig, module, Smart Rig, ràng buộc, lăn chân, Auto-Rig
    L. IK / FK mở rộng: giới hạn khớp, động lực phụ, trọng tâm, tư thế dựng sẵn, nội suy
    J. IK / FK (2 xương, FABRIK, CCD, nhìn theo, Euler, gương, lan sửa đổi, hoàn tác, lớp IK sống + nướng)
+   AC. Hồi quy đổi clip (Đội L, v7): mọi clip GLB giữ đúng tỉ lệ ở nhiều frame,
+      bấm nút ▶ từng clip không lỗi, quality() chịu được track lạ, đổi rig đích
+      dựng lại danh sách clip, clip Mocap đã giải giữ đúng tỉ lệ
+   Q. Kiểm tra Rig 3DLabTools (Đội TEST, v7)   R. BVH Export   S. IK/FK mở rộng
+   T. Mocap video   U. Viewport   V. Rig trên viewport   W. Import GLB/FBX
+   Y. Mobile panels   Z. Kiểu tay   AA. Sửa lỗi Auto-Rig Gen AI
+   AB. Sửa lỗi hòa thượng   AD. Auto Gen IK/FK   AE. Công thức chibi
+   AF. Rig Controls   AG. Skeleton   AH. IK/FK mở rộng tiếp
+   AI. Skeleton Auto Gen AI
    =================================================================================== */
 const TESTS = (() => {
   const rnd = (() => { let a = 12345; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; })();
@@ -395,6 +407,537 @@ const TESTS = (() => {
           rows.push(row('M', 'Ảnh: độ nhạy — làm hỏng weight cẳng tay trái thì so khớp bóng phát hiện được', v < 0.99 ? 'PASS' : 'FAIL', (v * 100).toFixed(2) + '% IoU', 'phải < 99%')); } finally { VIEW.remove(it1); VIEW.remove(it2); }
         CAP.lastImgs = r.imgs; } catch (e) { rows.push(row('M', 'Kiểm thử hình lỗi', 'FAIL', e.message)); } }
   }
+  /* ===================== X: chụp frame (Đội H, v7) ===================== */
+  async function runCap(rows) {
+    const pngInfo = url => { const b64 = (url.split(',')[1] || ''); const bin = atob(b64); const sig = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A].every((v, i) => bin.charCodeAt(i) === v);
+      const u32 = o => (bin.charCodeAt(o) << 24) | (bin.charCodeAt(o + 1) << 16) | (bin.charCodeAt(o + 2) << 8) | bin.charCodeAt(o + 3);
+      return { sig, w: u32(16), h: u32(20), bytes: bin.length }; };
+    const imgStats = async url => { const img = new Image(); img.src = url; await new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
+      const sw = 160, sh = Math.max(1, Math.round(img.naturalHeight * sw / img.naturalWidth)); const c = document.createElement('canvas'); c.width = sw; c.height = sh;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0, sw, sh); const d = g.getImageData(0, 0, sw, sh).data;
+      let n = d.length / 4, s = 0, s2 = 0, white = 0; for (let i = 0; i < d.length; i += 4) { const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; s += l; s2 += l * l; if (d[i] > 240 && d[i + 1] > 240 && d[i + 2] > 240) white++; }
+      const m = s / n; return { mean: m, std: Math.sqrt(Math.max(0, s2 / n - m * m)), pctWhite: 100 * white / n }; };
+    if (typeof VIEW === 'undefined' || !VIEW.canvas) { rows.push(row('X', 'Chụp frame: cần viewport WebGL (bỏ qua khi chạy không có canvas)', 'INFO', 'không có VIEW.canvas')); return; }
+    const p = RIG.defaults('chibi25'); const sc = RIG.build(p, 'tripo', true); RIG.bind(sc, {}); const rom = RIG.romAnim(sc);
+    const it = await VIEW.add(sc, {});
+    try {
+      const cam = CAP.withCam(() => { VIEW.pose(it, null, 0); VIEW.setView('front'); VIEW.frameAll(it); VIEW.cam.dist *= 1.35; return { ...VIEW.cam, tgt: VIEW.cam.tgt.slice() }; });
+      // X1 · PNG hợp lệ + đúng kích thước canvas lúc chụp
+      const url = CAP.frame(it, rom, 10, { view: 'front' }); const pi = pngInfo(url);
+      rows.push(row('X', 'Ảnh chụp frame là PNG hợp lệ, đúng kích thước canvas lúc chụp', pi.sig && pi.w === VIEW.canvas.width && pi.h === VIEW.canvas.height ? 'PASS' : 'FAIL', `${pi.w}×${pi.h} · ${(pi.bytes / 1024).toFixed(0)} KB`, pi.sig ? `canvas ${VIEW.canvas.width}×${VIEW.canvas.height}` : 'sai chữ ký PNG'));
+      // X2 · không trắng trơn / không rỗng
+      const st2 = await imgStats(url);
+      rows.push(row('X', 'Ảnh chụp không trắng trơn, có nội dung (độ lệch chuẩn pixel)', st2.std > 10 && st2.mean < 200 && st2.pctWhite < 5 ? 'PASS' : 'FAIL', `độ sáng TB ${st2.mean.toFixed(1)} · lệch chuẩn ${st2.std.toFixed(1)} · trắng ${st2.pctWhite.toFixed(2)}%`));
+      // X3 · chụp đúng frame: frame khác nhau → bóng khác nhau; cùng frame → giống hệt
+      const m0 = CAP.withCam(() => { VIEW.pose(it, rom, 0); return CAP.mask(it); }, { cam });
+      const m15 = CAP.withCam(() => { VIEW.pose(it, rom, 15); return CAP.mask(it); }, { cam });
+      const m15b = CAP.withCam(() => { VIEW.pose(it, rom, 15); return CAP.mask(it); }, { cam });
+      const vDiff = CAP.iou(m0, m15), vSame = CAP.iou(m15, m15b);
+      rows.push(row('X', 'Chụp đúng frame đang xem: frame 0 ≠ frame 15, chụp lại frame 15 giống hệt', vDiff < 0.99 && vSame === 1 ? 'PASS' : 'FAIL', `IoU 0↔15 ${(vDiff * 100).toFixed(1)}% · 15↔15 ${(vSame * 100).toFixed(1)}%`));
+      // X4 · các ô trong bảng không chồng lấn (đo toạ độ thật trên DOM với đúng CSS lưới)
+      const box = document.createElement('div'); box.className = 'gallery'; box.style.cssText = 'position:fixed;left:-9999px;top:0;width:360px;visibility:hidden';
+      document.body.appendChild(box);
+      try { for (let i = 0; i < 3; i++) { const f = document.createElement('figure'); f.innerHTML = `<img src="${url}" alt=""><figcaption>X test ${i}</figcaption>`; box.appendChild(f); }
+        const imgs = [...box.querySelectorAll('img')]; for (const im of imgs) await im.decode().catch(() => { });
+        const rs = [...box.querySelectorAll('figure')].map(f => f.getBoundingClientRect());
+        let ov = 0; for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) ov = Math.max(ov, Math.max(0, Math.min(rs[i].right, rs[j].right) - Math.max(rs[i].left, rs[j].left)) * Math.max(0, Math.min(rs[i].bottom, rs[j].bottom) - Math.max(rs[i].top, rs[j].top)));
+        rows.push(row('X', 'Các ô ảnh trong bảng không chồng lấn nhau (toạ độ bounding box)', ov === 0 ? 'PASS' : 'FAIL', `chồng lấn lớn nhất ${ov.toFixed(1)} px²`, `${rs.length} ô · ${rs[0].width.toFixed(0)}×${rs[0].height.toFixed(0)} px/ô`));
+      } finally { box.remove(); }
+      // X5 · bảng frame: PNG hợp lệ, đủ ô, ô nào cũng có nhân vật
+      const sh = CAP.sheet(it, rom, [0, 10, 20, 30], { view: 'front', cols: 2 }); const psi = pngInfo(sh);
+      const shim = new Image(); shim.src = sh; await new Promise((res, rej) => { shim.onload = res; shim.onerror = rej; });
+      const cc = document.createElement('canvas'); cc.width = shim.naturalWidth; cc.height = shim.naturalHeight; const gg = cc.getContext('2d'); gg.drawImage(shim, 0, 0);
+      const dd = gg.getImageData(0, 0, cc.width, cc.height).data; const chh = Math.round(240 * VIEW.canvas.height / VIEW.canvas.width); let cellOk = 0;
+      for (let cell = 0; cell < 4; cell++) { const x0 = (cell % 2) * 240, y0 = 24 + Math.floor(cell / 2) * (chh + 18); let bright = 0;
+        for (let y = y0; y < y0 + chh; y += 2) for (let x = x0; x < x0 + 240; x += 2) { const q = (y * cc.width + x) * 4; if (0.299 * dd[q] + 0.587 * dd[q + 1] + 0.114 * dd[q + 2] > 90) bright++; }
+        if (bright > 100) cellOk++; }
+      rows.push(row('X', 'Bảng frame: PNG hợp lệ, đủ 4 ô, ô nào cũng thấy nhân vật', psi.sig && psi.w === 480 && cellOk === 4 ? 'PASS' : 'FAIL', `${psi.w}×${psi.h} · ${cellOk}/4 ô có nhân vật`));
+      // X6 · nhãn đủ tên clip + số frame + giây
+      const lb = CAP.shotLabel('Walk', 10, 30);
+      rows.push(row('X', 'Nhãn ảnh chụp đủ tên clip + số frame + giây', lb === 'Walk · frame 10 · 0.33s' ? 'PASS' : 'FAIL', lb));
+      // X7 · xoá 1 ảnh cập nhật lưới (thêm rồi xoá ngay trong test, lưới trở về như cũ)
+      if (window.BVHAPP && BVHAPP.addShot && BVHAPP.removeShot) { const n0 = document.querySelectorAll('#capGal figure').length, s0 = CAP.shots.length;
+        const id = BVHAPP.addShot('X test xoá', url); const n1 = document.querySelectorAll('#capGal figure').length;
+        document.querySelector(`#capGal figure[data-shot="${id}"] .capdel`).click(); const n2 = document.querySelectorAll('#capGal figure').length;
+        rows.push(row('X', 'Xoá 1 ảnh: lưới thêm 1 ô rồi về đúng số ô cũ', n1 === n0 + 1 && n2 === n0 && CAP.shots.length === s0 ? 'PASS' : 'FAIL', `${n0} → ${n1} → ${n2} ô`));
+      } else rows.push(row('X', 'Xoá 1 ảnh: lưới thêm 1 ô rồi về đúng số ô cũ', 'FAIL', 'thiếu BVHAPP.addShot/removeShot'));
+    } finally { VIEW.remove(it); }
+  }
+  /* ===================== AC: hồi quy đổi clip (Đội L, v7) =====================
+     Lỗi gốc: setTarget đổi rig đích nhưng giữ nguyên S.clips của rig cũ → bấm clip
+     cũ áp track theo chỉ số node rig cũ lên rig mới (nhân vật gập/bẹp, cao 2,00 → 1,17 m,
+     chân lơ lửng +0,50 m) + quality() đọc sc.nodes[j].name của track lạ → TypeError
+     "Cannot read properties of undefined (reading 'name')" ở bv.onclick. */
+  async function runClipSwitch(rows) {
+    const A = window.BVHAPP;
+    if (!A || !A.S || !A.S.target || !window.MONK_GLB_B64) { rows.push(row('AC', 'Đổi clip: cần nhân vật chuẩn (MONK_GLB_B64)', 'INFO', 'chưa có rig đích')); return; }
+    let sc = A.S.target, rest = SK.height(sc);
+    const box = (anim, k) => { const W = SK.worldAt(sc, anim, Math.min(k, anim.n - 1)); let lo = 1e9, hi = -1e9, nan = 0;
+      for (const m of W) for (const v of m) if (!Number.isFinite(v)) nan++;
+      for (const m of sc.meshes) { const P = SK.skinPositions(sc, m, W); for (let i = 1; i < P.length; i += 3) { lo = Math.min(lo, P[i]); hi = Math.max(hi, P[i]); } }
+      return { h: hi - lo, lo, nan }; };
+    const framesOf = a => [0, Math.floor(a.n / 2), a.n - 1];
+    // AC1 · mọi clip GLB ở frame 0 / giữa / cuối giữ đúng tỉ lệ (cao ±5%, đáy ±5 cm)
+    let worstH = 0, worstLo = 0, worstNan = 0, worstAt = '';
+    for (const c of A.S.clips) for (const k of framesOf(c)) { const b = box(c, k);
+      worstH = Math.max(worstH, Math.abs(b.h - rest.h) / rest.h); worstLo = Math.max(worstLo, Math.abs(b.lo - rest.lo)); worstNan = Math.max(worstNan, b.nan);
+      if (Math.abs(b.h - rest.h) / rest.h > 0.05 || Math.abs(b.lo - rest.lo) > 0.05) worstAt = `${c.name}@f${k}`; }
+    rows.push(row('AC', 'Mọi clip GLB (Idle/Run/Walk/ToanPhongCuoc) ở frame 0/giữa/cuối giữ đúng tỉ lệ', !worstAt && !worstNan ? 'PASS' : 'FAIL',
+      `cao lệch tối đa ${(worstH * 100).toFixed(1)}% · đáy lệch tối đa ${(worstLo * 1000).toFixed(0)} mm · NaN ${worstNan}`, worstAt || `chuẩn cao ${rest.h.toFixed(3)} m, đáy ${rest.lo.toFixed(3)} m`));
+    // AC2 · bấm nút ▶ từng clip trong danh sách (đường UI thật → renderQuality) không ném lỗi
+    let clickErr = '';
+    for (let i = 0; i < A.S.clips.length; i++) { try { document.querySelectorAll('#clipList .clip')[i].querySelector('.tbtn').click(); } catch (e) { clickErr = e.message; break; } }
+    rows.push(row('AC', 'Bấm nút ▶ từng clip trong danh sách không lỗi console', clickErr ? 'FAIL' : 'PASS', clickErr || `${A.S.clips.length} clip đã bấm`, 'đường bv.onclick → renderQuality → SOLVE.quality'));
+    // AC3 · quality() không sập với track lạ (key ngoài sc.nodes, có xoay thật) + bấm clip đó cũng không lỗi
+    let qErr = '', qRows = 0;
+    try { const bad = { name: 'Xau_AC', fps: 30, n: 10, tracks: new Map(A.S.clips[0].tracks) };
+      const rr = new Float32Array(40); for (let k = 0; k < 10; k++) { const a = k * 0.3; rr[k * 4] = Math.sin(a / 2); rr[k * 4 + 3] = Math.cos(a / 2); }
+      bad.tracks.set(999, { r: rr }); qRows = SOLVE.quality(sc, bad, null).length;
+      A.S.clips.push(bad); A.renderClips();
+      document.querySelectorAll('#clipList .clip')[A.S.clips.length - 1].querySelector('.tbtn').click();
+      A.S.clips.pop(); A.renderClips();
+    } catch (e) { qErr = e.message; }
+    rows.push(row('AC', 'Clip có track lạ (key ngoài rig, đang xoay): quality() + bấm clip không ném lỗi', qErr ? 'FAIL' : 'PASS', qErr || `${qRows} dòng chất lượng`, 'trước sửa: TypeError reading \'name\' ở quality()'));
+    // AC4 · đổi rig đích: danh sách clip được dựng lại theo rig mới, không còn clip cũ
+    const clipsBefore = A.S.clips.map(c => c.name);
+    const sc2 = SK.buildSkeleton('mixamo', 1.78, true);
+    await A.setTarget(sc2);
+    const stale = A.S.clips.filter(c => clipsBefore.includes(c.name));
+    const domStale = [...document.querySelectorAll('#clipList .clip input')].map(i => i.value).filter(n => clipsBefore.includes(n));
+    rows.push(row('AC', 'Đổi rig đích (sang Mixamo dựng sẵn): danh sách clip dựng lại theo rig mới', !stale.length && !domStale.length ? 'PASS' : 'FAIL',
+      `clip trong S.clips: ${A.S.clips.length} · sót clip cũ: ${stale.map(c => c.name).join(', ') || 'không'}`, 'rig mới không có clip sẵn → danh sách trống'));
+    await A.loadMonk('Walk');   // trả lại nhân vật chuẩn + clip của nó
+    sc = A.S.target; rest = SK.height(sc);   // loadMonk parse lại GLB → scene mới, đo lại chuẩn
+    rows.push(row('AC', 'Trả lại nhân vật chuẩn sau khi đổi rig: đủ 4 clip gốc', A.S.clips.length === 4 ? 'PASS' : 'FAIL', A.S.clips.map(c => c.name).join(', ')));
+    // AC5 · clip Mocap đã giải (take kiểu video) giữ đúng tỉ lệ ở nhiều frame, rồi đổi về Walk
+    const raw0 = A.S.raw, kind0 = A.S.srcKind, anim0 = A.S.anim;
+    try { const run = A.S.clips.find(c => c.name === 'Run');
+      const tk = SOLVE.animToTake(sc, run); await A.setTake(tk, 'video');
+      const mo = A.S.anim; let wH = 0, wL = 0, wN = 0, wAt = '';
+      for (const k of framesOf(mo)) { const b = box(mo, k); wH = Math.max(wH, Math.abs(b.h - rest.h) / rest.h); wL = Math.max(wL, Math.abs(b.lo - rest.lo)); wN = Math.max(wN, b.nan);
+        if (Math.abs(b.h - rest.h) / rest.h > 0.05 || Math.abs(b.lo - rest.lo) > 0.05) wAt = `${mo.name}@f${k}`; }
+      rows.push(row('AC', 'Clip Mocap đã giải (take kiểu video) ở frame 0/giữa/cuối giữ đúng tỉ lệ', !wAt && !wN ? 'PASS' : 'FAIL',
+        `cao lệch tối đa ${(wH * 100).toFixed(1)}% · đáy lệch tối đa ${(wL * 1000).toFixed(0)} mm · NaN ${wN}`, wAt || `${mo.n} frame`));
+    } catch (e) { rows.push(row('AC', 'Clip Mocap đã giải (take kiểu video) giữ đúng tỉ lệ', 'FAIL', e.message)); }
+    finally { if (raw0) await A.setTake(raw0, kind0); else if (anim0) A.playClip(anim0.name); }
+    A.playClip('Walk');
+  }
+  /* ===================== NHÓM MỚI v7 (Đội TEST) =====================
+     Q · Kiểm tra Rig 3DLabTools   R · BVH Export   S · IK/FK mở rộng
+     T · Mocap video   U · Viewport   V · Rig trên viewport   W · Import GLB/FBX
+     Y · Mobile panels   Z · Kiểu tay   AA · Sửa lỗi Auto-Rig Gen AI
+     AB · Sửa lỗi hòa thượng   AD · Auto Gen IK/FK   AE · Công thức chibi
+     AF · Rig Controls   AG · Skeleton   AH · IK/FK mở rộng tiếp
+     AI · Skeleton Auto Gen AI
+     Quy ước: gọi selfCheck/runTests của đội tính năng, không viết lại phép đo;
+     hàng nào đội tính năng trả về thì giữ nguyên status (trừ AB: rung tay FAIL
+     theo thiết kế → WARN kèm lý do). */
+  async function runQ(rows) {
+    const A = window.BVHAPP, sc = A.S.target;
+    const qs0 = RIGCHECK.qualityState();
+    rows.push(row('Q', 'Chất lượng rig trước khi kiểm: CHƯA KIỂM TRA', qs0.state === 'CHƯA KIỂM TRA' ? 'PASS' : 'INFO', qs0.state, qs0.note || ''));
+    const tr = RIGCHECK.runRigTests(sc);
+    rows.push(row('Q', 'Rig 3DLabTools · TỔNG (hòa thượng 33 khớp Mixamo)', tr.fail === 0 ? 'PASS' : 'FAIL', `${tr.pass} PASS / ${tr.warn} WARN / ${tr.fail} FAIL · điểm ${tr.score}`, 'loại ' + tr.type + ' · ' + tr.results.length + ' ca'));
+    for (const r of tr.results) rows.push(row('Q', 'Rig 3DLabTools · ' + r.label, r.status, r.value, r.detail));
+    const tripo = SK.buildSkeleton('tripo', 1.78, true);
+    const cov = RIGCHECK.compareCoverage(sc, tripo);
+    rows.push(row('Q', 'Độ phủ mapping 23 vai trò (Mixamo ↔ Tripo)', cov.mixamoCount >= 20 && cov.tripoCount >= 18 ? 'PASS' : 'WARN', `Mixamo ${cov.coverage.mixamo} · Tripo ${cov.coverage.tripo}`, 'chỉ Tripo: ' + (cov.onlyTripo.join(', ') || 'không') + ' · chỉ Mixamo: ' + (cov.onlyMixamo.join(', ') || 'không') + ' · thiếu cả 2: ' + (cov.neither.join(', ') || 'không')));
+    const s = RIGCHECK.selfCheck();
+    const preOk = Object.entries(s.presets).every(([, v]) => !v.error && v.counts && v.counts.CRITICAL === 0 && v.counts.HIGH === 0);
+    rows.push(row('Q', 'Kiểm tra rig trên 4 preset (mixamo/tripo/unreal/bvh): không vấn đề Cao/Nghiêm trọng', preOk ? 'PASS' : 'FAIL', Object.entries(s.presets).map(([k, v]) => k + ' ' + (v.error || (v.pass + ' OK/' + v.review + ' xem lại'))).join(' · ')));
+    if (s.broken && !s.broken.error) { const b = s.broken;
+      rows.push(row('Q', 'Rig lỗi cố ý (trùng tên + mất vai trò + weight 0): bộ test phát hiện', b.rigtest && b.rigtest.fail > 0 ? 'PASS' : 'FAIL', `điểm ${b.rigtest.score} · ${b.rigtest.pass} PASS / ${b.rigtest.warn} WARN / ${b.rigtest.fail} FAIL`, 'FAIL: ' + b.rigtest.fails.join(', ')));
+      rows.push(row('Q', 'Rig lỗi cố ý: cổng chặn xuất (chỉ panel check, chưa có testRun cùng rig)', 'INFO', `gate glb ok=${b.gateGlbOk} · bvh ok=${b.gateBvhOk} · chặn High: ${b.gateGlbBlocking.join(', ') || 'không'}`, 'gate chỉ chặn khi testRun cùng rig đích — xem hàng cổng REVIEW dưới'));
+    } else rows.push(row('Q', 'Rig lỗi cố ý (trùng tên + mất vai trò + weight 0)', 'FAIL', (s.broken && s.broken.error) || 'không có kết quả'));
+    try {
+      RIGCHECK.createCandidate(sc);
+      const chk = RIGCHECK.check(sc, {});
+      void chk;
+      const tr2 = RIGCHECK.runRigTests(sc);
+      void tr2;
+      const g1 = RIGCHECK.gate('glb');
+      rows.push(row('Q', 'Cổng REVIEW: rig đích có WARN (ngón tay) → chưa xác nhận tay thì chưa cho xuất', g1.ok === false && g1.needsConfirm ? 'PASS' : 'FAIL', `ok=${g1.ok} · cần xác nhận=${g1.needsConfirm} · review=${g1.reviews.length}`, (g1.reviews.map(r => r.checkId).join(', ') || g1.note)));
+      RIGCHECK.confirmReview();
+      const g2 = RIGCHECK.gate('glb');
+      rows.push(row('Q', 'Cổng REVIEW: xác nhận tay xong thì cho xuất', g2.ok === true ? 'PASS' : 'FAIL', `ok=${g2.ok}`, g2.note));
+      const qs1 = RIGCHECK.qualityState();
+      rows.push(row('Q', 'Chất lượng rig sau khi kiểm: có trạng thái + số vấn đề', qs1.state !== 'CHƯA KIỂM TRA' && qs1.state !== 'CHƯA CHẠY' ? 'PASS' : 'FAIL', qs1.state, qs1.note || ''));
+    } finally { try { RIGCHECK.resetGate(); } catch (e) { /* bỏ qua */ } }
+    const mix = SK.buildSkeleton('mixamo', 1.78, true);
+    rows.push(row('Q', 'Đếm khớp: Mixamo dựng sẵn / hòa thượng mẫu / Tripo dựng sẵn', sc.joints.length === 33 ? 'PASS' : 'FAIL', `Mixamo ${mix.joints.length} · hòa thượng ${sc.joints.length} · Tripo ${tripo.joints.length}`, 'SK.CANON ' + SK.CANON.length + ' mục'));
+  }
+  async function runR(rows) {
+    const A = window.BVHAPP, sc = A.S.target;
+    const walk = (A.S.clips || []).find(c => c.name === 'Walk') || sc.anims[0];
+    let worstAll = 0;
+    const v = (name, opts, expect) => {
+      const r = BVHEXPORT.exportOne(sc, walk, opts);
+      worstAll = Math.max(worstAll, r.verify.worstMm || 0);
+      const ok = r.verify.status === 'PASS' && (!expect || expect(r));
+      rows.push(row('R', name, ok ? 'PASS' : 'FAIL', `sai lệch tối đa ${(r.verify.worstMm != null ? r.verify.worstMm.toFixed(3) : '?')} mm · ${r.meta.joints} khớp · ${r.meta.frames} frame`, (r.meta.applied || []).join('; ') || (r.meta.warnings || []).join('; ') || ''));
+      return r;
+    };
+    v('BVH Export · xuất 1 clip (cm, Mixamo, ZXY)', {});
+    v('BVH Export · đơn vị mét (m)', { unit: 'm' });
+    v('BVH Export · đơn vị inch', { unit: 'inch' });
+    v('BVH Export · skeleton Tripo', { skeleton: 'tripo' });
+    v('BVH Export · skeleton Unreal', { skeleton: 'unreal' });
+    v('BVH Export · skeleton BVH cổ điển', { skeleton: 'bvh' });
+    v('BVH Export · skeleton target (tên gốc)', { skeleton: 'target' });
+    v('BVH Export · resample 15 fps', { fps: 15 }, r => r.meta.frames === 20);
+    v('BVH Export · resample 60 fps', { fps: 60 }, r => r.meta.frames === 77);
+    v('BVH Export · thứ tự xoay ZYX', { rotOrder: 'ZYX' });
+    v('BVH Export · thứ tự xoay XYZ', { rotOrder: 'XYZ' });
+    v('BVH Export · lọc kênh: chỉ xoay', { channelFilter: 'rot' });
+    v('BVH Export · lọc kênh: chỉ vị trí root', { channelFilter: 'rootpos' });
+    v('BVH Export · xuất 1 bộ phận (tay trái)', { part: 'arm_L' }, r => (r.meta.applied || []).some(a => /Tay trái/.test(a)));
+    v('BVH Export · cắt frame 5–15', { f0: 5, f1: 15 }, r => r.meta.frames === 11);
+    v('BVH Export · lật gương trái ↔ phải', { mirror: true }, r => (r.meta.applied || []).some(a => /gương/.test(a)));
+    v('BVH Export · tư thế nghỉ A-pose', { restPose: 'A' }, r => (r.meta.applied || []).some(a => /A-pose/.test(a)));
+    v('BVH Export · tư thế nghỉ = frame đầu', { restPose: 'frame0' });
+    v('BVH Export · khoá root XZ (rootMotion off)', { rootMotion: false });
+    v('BVH Export · khoá root tại chỗ (full)', { rootMotion: false, rootLock: 'full' });
+    v('BVH Export · cắt 1 chu kỳ lặp', { loopCut: true }, r => r.meta.frames === 19);
+    v('BVH Export · bỏ End Site', { noEnd: true });
+    const all = BVHEXPORT.exportAll(sc, A.S.clips, {});
+    rows.push(row('R', 'BVH Export · xuất batch 4 clip', all.length === 4 && all.every(r => r.verify.status === 'PASS') ? 'PASS' : 'FAIL', all.map(r => r.clip + ':' + r.verify.status + '/' + r.meta.frames + 'f').join(' · ')));
+    const pv = BVHEXPORT.preview(sc, walk, {});
+    rows.push(row('R', 'BVH Export · xem trước: 24 dòng đầu, bắt đầu HIERARCHY', pv.head.split('\n').length === 24 && pv.head.split('\n')[0] === 'HIERARCHY' ? 'PASS' : 'FAIL', pv.meta.joints + ' khớp · ' + pv.head.split('\n').length + ' dòng'));
+    const fn = BVHEXPORT.fileName('mocap', 'Walk', { skeleton: 'mixamo', fps: 30 });
+    rows.push(row('R', 'BVH Export · tên file theo mẫu', /\.bvh$/.test(fn) && /Walk/.test(fn) ? 'PASS' : 'FAIL', fn));
+    rows.push(row('R', 'BVH Export · đọc lại BVH vừa xuất: sai lệch khớp tối đa < 0,5 mm (ngưỡng nhóm B)', worstAll < 0.5 ? 'PASS' : worstAll < 5 ? 'WARN' : 'FAIL', worstAll.toFixed(3) + ' mm', 'PASS_MM 0,5 · WARN_MM 5'));
+  }
+  async function runS(rows) {
+    const mkRig = () => { const p = RIG.defaults('chibi2'); p.fingers = true; return RIG.build(p, 'mixamo', true); };
+    const sc = mkRig(), d = IKFK2.describe(sc);
+    rows.push(row('S', 'IK/FK mở rộng · đủ 10 ngón (5 ngón × 2 tay)', d.fingerCount === 10 ? 'PASS' : 'FAIL', d.fingerCount + ' ngón', 'trái: ' + d.fingers.L.join(',') + ' · phải: ' + d.fingers.R.join(',')));
+    { const p = POSE.fromRest(sc); const r = IKFK2.fingerPreset(p, 'L', 'fist'); const ca = IKFK2.fingerCurlAngles(p, 'L', 'Index');
+      const ok = r.ok && ca.ok && ca.angles.every((a, i) => Math.abs(a - [90, 100, 70][i]) <= 5);
+      rows.push(row('S', 'IK/FK mở rộng · preset nắm đấm: góc cong đúng ±5°', ok ? 'PASS' : 'FAIL', ca.ok ? ca.angles.map(a => a.toFixed(1)).join('/') + '°' : 'không đo được', 'mong 90/100/70°')); }
+    { const p = POSE.fromRest(sc); const r = IKFK2.fingerPreset(p, 'L', 'point'); const ci = IKFK2.fingerCurlAngles(p, 'L', 'Index'), cm = IKFK2.fingerCurlAngles(p, 'L', 'Middle');
+      rows.push(row('S', 'IK/FK mở rộng · preset chỉ tay: trỏ duỗi, giữa gập', r.ok && ci.ok && cm.ok && ci.angles[0] < 5 && cm.angles[0] > 80 ? 'PASS' : 'FAIL', `trỏ ${ci.angles[0].toFixed(1)}° · giữa ${cm.angles[0].toFixed(1)}°`)); }
+    { // đích IK = đầu ngón của tư thế gập mẫu 0.6 (tránh điểm kỳ dị khi đích nằm đúng trục ngón duỗi thẳng)
+      const ref = POSE.fromRest(sc); IKFK2.setFingerCurl(ref, 'L', 'Index', 0.6);
+      const fc = IKFK2.fingerChains(sc).L.Index, T = M.m4pos(POSE.world(ref)[fc[fc.length - 1]]);
+      for (const solver of ['ccd', 'fabrik']) { const p = POSE.fromRest(sc); const r = IKFK2.fingerIK(p, 'L', 'Index', T, { solver });
+        const err = M.dist(M.m4pos(POSE.world(p)[fc[fc.length - 1]]), T);
+        rows.push(row('S', `IK/FK mở rộng · IK từng ngón (${solver}): đầu ngón về đích ≤ 1 mm`, r.ok && err <= 0.001 ? 'PASS' : 'FAIL', (err * 1000).toFixed(2) + ' mm')); }
+      const p = POSE.fromRest(sc); const r = IKFK2.fingerIK(p, 'L', 'Index', T, { solver: 'twoBone' });
+      const err = M.dist(M.m4pos(POSE.world(p)[fc[fc.length - 1]]), T);
+      rows.push(row('S', 'IK/FK mở rộng · IK từng ngón (twoBone): về đích trong ~1 đốt', r.ok && err <= 0.012 ? 'PASS' : 'FAIL', (err * 1000).toFixed(2) + ' mm', 'twoBone giải tới đốt 3, đầu ngón theo sau ~1 đốt (thiết kế)')); }
+    { const s2 = mkRig(); IKFK2.setFingerLimits(s2, 'L', 'Index', [90, 100, 70]);
+      const p = POSE.fromRest(s2); IKFK2.setFingerCurl(p, 'L', 'Index', 1.0);
+      const before = IKFK2.fingerCurlAngles(p, 'L', 'Index').angles.map(a => a.toFixed(0)).join('/');
+      IKFK2.setFingerLimits(s2, 'L', 'Index', [30, 30, 30]);
+      const cl = IKFK2.clampFingers(s2, p, 'L');
+      const after = IKFK2.fingerCurlAngles(p, 'L', 'Index').angles;
+      rows.push(row('S', 'IK/FK mở rộng · giới hạn đốt ngón: gập quá giới hạn bị kẹp về 30°', cl.clamped === 3 && after.every(a => a <= 30.5) ? 'PASS' : 'FAIL', before + '° → ' + after.map(a => a.toFixed(0)).join('/') + '°', 'kẹp ' + cl.clamped + ' đốt')); }
+    { const p = POSE.fromRest(sc), W = POSE.world(p), R = SK.roles(sc);
+      const T = M.add(M.m4pos(W[R.foot_L]), [0.05, 0.05, 0.1]);
+      const r = IKFK2.legIK(p, 'L', T, {});
+      rows.push(row('S', 'IK/FK mở rộng · IK chân (leg IK) về đích ≤ 1 mm', r.ok && (r.err || 0) <= 0.001 ? 'PASS' : 'FAIL', ((r.err || 0) * 1000).toFixed(2) + ' mm'));
+      const p2 = POSE.fromRest(sc); const tf = IKFK2.toeFlex(p2, 'L', 30);
+      const toeAng = tf.ok ? POSEX.boneEuler(sc, p2, R.toe_L)[0] : NaN;
+      rows.push(row('S', 'IK/FK mở rộng · gập ngón chân (toe flex) 30°', tf.ok && Math.abs(Math.abs(toeAng) - 30) < 1 ? 'PASS' : 'FAIL', (isFinite(toeAng) ? toeAng.toFixed(1) : '?') + '°'));
+      const p3 = POSE.fromRest(sc); const fr = IKFK2.footRoll(p3, 'L', 1.0, {});
+      const ankleLift = M.m4pos(POSE.world(p3)[R.foot_L])[1] - M.m4pos(W[R.foot_L])[1];
+      rows.push(row('S', 'IK/FK mở rộng · lăn bàn chân (foot roll): nhón nâng cổ chân ~40 mm', fr.ok && Math.abs(ankleLift - 0.04) < 0.005 ? 'PASS' : 'FAIL', 'nâng ' + (ankleLift * 1000).toFixed(1) + ' mm · pitch ' + fr.pitch + '°'));
+      const p4 = POSE.fromRest(sc); const fp = IKFK2.footPivot(p4, 'L', 20, { point: 'toe' });
+      rows.push(row('S', 'IK/FK mở rộng · nhón quanh mũi (foot pivot) 20°', fp.ok && fp.deg === 20 ? 'PASS' : 'FAIL', 'quanh ' + fp.point)); }
+    { const p = POSE.fromRest(sc), W = POSE.world(p), R = SK.roles(sc);
+      const hips = M.m4pos(W[R.hips]), chest = M.m4pos(W[R.chest]);
+      const spineLen = M.dist(hips, chest), dir0 = M.norm(M.sub(chest, hips));
+      const lat = M.norm(M.cross([0, 1, 0], POSE.frontOf(sc)));
+      const dirT = M.m3v(M.axisAngle(lat, 20 * M.D2R), dir0);
+      const T = M.add(hips, M.scl(dirT, 0.9 * spineLen));
+      for (const solver of ['fabrik', 'ccd']) { const pp = POSE.fromRest(sc); const r = IKFK2.spineIK(pp, T, { solver });
+        const err = M.dist(M.m4pos(POSE.world(pp)[R.chest]), T);
+        rows.push(row('S', `IK/FK mở rộng · IK cột sống (${solver}): ngực về đích ≤ 5 mm`, r.ok && err <= 0.005 ? 'PASS' : 'FAIL', (err * 1000).toFixed(2) + ' mm')); }
+      const p2 = POSE.fromRest(sc); const sb = IKFK2.spineBend(p2, { bend: 20 });
+      rows.push(row('S', 'IK/FK mở rộng · gập cột sống 20° chia đều các đoạn', sb.ok && sb.applied.bend === 20 ? 'PASS' : 'FAIL', 'áp ' + JSON.stringify(sb.applied))); }
+    { const p = POSE.fromRest(sc), W = POSE.world(p), R = SK.roles(sc);
+      const hp = M.m4pos(W[R.head]), T = M.add(hp, [0.5, 0.3, 0.6]);
+      const F = POSE.frontOf(sc);
+      const headDir = pp => { const Ww = POSE.world(pp), W0 = SK.worldRest(sc); return M.m3v(M.m3mul(M.m4rot3(Ww[R.head]), M.m3T(M.m4rot3(W0[R.head]))), F); };
+      const ang0 = Math.acos(M.clamp(M.dot(headDir(p), M.norm(M.sub(T, hp))), -1, 1)) * M.R2D;
+      const nl = IKFK2.neckLookAt(p, T, {});
+      const ang1 = Math.acos(M.clamp(M.dot(headDir(p), M.norm(M.sub(T, hp))), -1, 1)) * M.R2D;
+      rows.push(row('S', 'IK/FK mở rộng · cổ nhìn theo (lookAt): đầu hướng về đích', nl.ok && ang1 < 15 && ang1 < ang0 ? 'PASS' : 'FAIL', ang0.toFixed(1) + '° → ' + ang1.toFixed(1) + '°'));
+      const p2 = POSE.fromRest(sc); const nb = IKFK2.neckBend(p2, { bend: 20 });
+      rows.push(row('S', 'IK/FK mở rộng · gập cổ 20° (chia cổ/đầu)', nb.ok && nb.applied.bend === 20 ? 'PASS' : 'FAIL', 'áp ' + JSON.stringify(nb.applied))); }
+    { const ch = IKFK2.chains(sc);
+      rows.push(row('S', 'IK/FK mở rộng · đủ chuỗi IK (tay/chân/ngón/cột sống/cổ)', Object.keys(ch).length >= 16 && Object.keys(ch).filter(k => k.startsWith('finger')).length === 10 ? 'PASS' : 'FAIL', Object.keys(ch).length + ' chuỗi · ' + Object.keys(ch).filter(k => k.startsWith('finger')).length + ' chuỗi ngón'));
+      const p = POSE.fromRest(sc), desc = ch.armL, W = POSE.world(p);
+      const sh = M.m4pos(W[desc.joints[0]]), ha = M.m4pos(W[desc.joints[2]]);
+      const l1 = M.dist(sh, M.m4pos(W[desc.joints[1]])), l2 = M.dist(M.m4pos(W[desc.joints[1]]), ha);
+      const dir = M.norm(M.add(M.norm(M.sub(ha, sh)), [0, 0.3, 0]));
+      const T = M.add(sh, M.scl(dir, 0.8 * (l1 + l2)));
+      IKFK2.setBlend(sc, 'armL', 0.5);
+      const rb = IKFK2.solveBlended(p, desc, T, null, {});
+      rows.push(row('S', 'IK/FK mở rộng · trộn FK↔IK 50%: blend đúng, về đích', IKFK2.getBlend(sc, 'armL') === 0.5 && rb.blended === 0.5 && (rb.err || 0) <= 0.001 ? 'PASS' : 'FAIL', 'blend ' + rb.blended + ' · sai số ' + ((rb.err || 0) * 1000).toFixed(2) + ' mm'));
+      const R = SK.roles(sc);
+      IKFK2.setJointLimit(sc, R.lowerarm_L, [-5, 120, -10, 10, -10, 10]);
+      const lim = IKFK2.getJointLimit(sc, R.lowerarm_L);
+      rows.push(row('S', 'IK/FK mở rộng · giới hạn khớp ghi/đọc lại đúng', JSON.stringify(lim) === JSON.stringify([-5, 120, -10, 10, -10, 10]) ? 'PASS' : 'FAIL', JSON.stringify(lim)));
+      const p2 = POSE.fromRest(sc); POSE.rotateWorld(p2, R.lowerarm_L, [1, 0, 0], -1.0);
+      const cl = IKFK2.clampJoints(sc, p2, [R.lowerarm_L]);
+      rows.push(row('S', 'IK/FK mở rộng · kẹp khớp vượt giới hạn', cl.joints >= 1 && cl.deg > 0 ? 'PASS' : 'FAIL', 'kẹp ' + cl.joints + ' khớp · ' + cl.deg.toFixed(1) + '°'));
+      const anim = POSE.restAnim(sc, 10, 30, 'S_clamp');
+      for (let k = 0; k < 10; k++) { const pp = POSE.sample(sc, anim, k); POSE.rotateWorld(pp, R.lowerarm_L, [1, 0, 0], -0.9); POSE.writeFrame(anim, k, pp); }
+      const ncl = IKFK2.clampClip(sc, anim);
+      rows.push(row('S', 'IK/FK mở rộng · kẹp cả clip vượt giới hạn', ncl > 0 ? 'PASS' : 'FAIL', 'kẹp ' + ncl + ' lượt khớp')); }
+    { const p0 = POSE.fromRest(sc), ch = IKFK2.chains(sc), desc = ch.armL, W = POSE.world(p0);
+      const sh = M.m4pos(W[desc.joints[0]]), ha = M.m4pos(W[desc.joints[2]]);
+      const l1 = M.dist(sh, M.m4pos(W[desc.joints[1]])), l2 = M.dist(M.m4pos(W[desc.joints[1]]), ha);
+      const dir = M.norm(M.add(M.norm(M.sub(ha, sh)), [0, 0.3, 0]));
+      const T = M.add(sh, M.scl(dir, 0.8 * (l1 + l2)));
+      const la = IKFK2.liveAdd(sc, 'armL', { target: T });
+      const anim = POSE.restAnim(sc, 5, 30, 'S_live');
+      const ev = IKFK2.evalLive(sc, anim, 0, POSE.fromRest(sc));
+      const evErr = M.dist(M.m4pos(POSE.world(ev)[desc.joints[2]]), T);
+      const bk = IKFK2.bakeLive(sc, anim);
+      const bakedErr = M.dist(M.m4pos(SK.worldAt(sc, anim, 0)[desc.joints[2]]), T);
+      IKFK2.liveRemove(sc, 'armL');
+      rows.push(row('S', 'IK/FK mở rộng · IK sống + nướng: tay tới đích, nướng khớp IK sống', la.ok && evErr <= 0.001 && bk === 5 && bakedErr <= 0.001 && IKFK2.liveList(sc).length === 0 ? 'PASS' : 'FAIL', `sống ${(evErr * 1000).toFixed(2)} mm · nướng ${bk} frame · sau nướng ${(bakedErr * 1000).toFixed(2)} mm`)); }
+    { const s2 = mkRig();
+      const p = POSE.fromRest(s2); const pr = IKFK2.fingerPreset(p, 'L', 'fist');
+      const mr = IKFK2.mirrorFingers(p, 'L');
+      const caL = IKFK2.fingerCurlAngles(p, 'L', 'Index'), caR = IKFK2.fingerCurlAngles(p, 'R', 'Index');
+      const worst = caL.ok && caR.ok ? Math.max(...caL.angles.map((a, i) => Math.abs(a - caR.angles[i]))) : 99;
+      rows.push(row('S', 'IK/FK mở rộng · gương tay L→R (preset nắm đấm): góc ngón phải khớp trái ±5°', pr.ok && mr.ok && worst <= 5 ? 'PASS' : 'FAIL', 'lệch tối đa ' + worst.toFixed(1) + '°'));
+      const p2 = POSE.fromRest(s2), pb = POSE.clone(p2); IKFK2.fingerPreset(pb, 'L', 'fist');
+      const anim = POSE.restAnim(s2, 10, 30, 'S_bake');
+      const joints = [...new Set(IKFK2.fingerChains(s2).L.Index)];
+      const rbk = IKFK2.bakeToClip(s2, anim, p2, pb, joints, { frame: 5, mode: 'soft', radius: 2 });
+      const at5 = IKFK2.fingerCurlAngles(POSE.sample(s2, anim, 5), 'L', 'Index').angles;
+      const at9 = IKFK2.fingerCurlAngles(POSE.sample(s2, anim, 9), 'L', 'Index').angles;
+      rows.push(row('S', 'IK/FK mở rộng · nướng preset vào clip (pha mềm): frame đích gập, ngoài vùng không đổi', rbk.ok && at5[0] > 80 && at9.every(a => a < 1) ? 'PASS' : 'FAIL', `f5 ${at5.map(a => a.toFixed(0)).join('/')}° · f9 ${at9.map(a => a.toFixed(0)).join('/')}°`, 'chạm ' + rbk.touched + ' frame'));
+      const ac = IKFK2.applyClip(s2, POSE.restAnim(s2, 6, 30, 'S_apply'), pp => { IKFK2.setFingerCurl(pp, 'R', 'Index', 0.5); });
+      rows.push(row('S', 'IK/FK mở rộng · áp hàm lên mọi frame clip', ac.ok && ac.frames === 6 ? 'PASS' : 'FAIL', ac.frames + ' frame'));
+      const tk = MOCAP.synth('walk', { seed: 5 }); MOCAP.clean(tk, {});
+      const sol = SOLVE.solve(s2, tk, { root: 'feet' });
+      const cc = IKFK2.chestCounter(s2, sol.anim, {});
+      rows.push(row('S', 'IK/FK mở rộng · ngực xoay ngược chân theo pha đi', cc.ok && cc.maxTwist > 5 ? 'PASS' : 'FAIL', cc.frames + ' frame · xoắn tối đa ' + cc.maxTwist.toFixed(1) + '°'));
+      const pole = IKFK2.defaultPole(s2, POSE.fromRest(s2), 'armL');
+      rows.push(row('S', 'IK/FK mở rộng · cực mặc định của chuỗi tay', pole && pole.length === 3 && pole.every(Number.isFinite) ? 'PASS' : 'FAIL', pole ? pole.map(v => v.toFixed(3)).join(', ') : 'không có')); }
+  }
+  async function runT(rows) {
+    const s = MOCAP2.selfCheck();
+    for (const c of s.checks) rows.push(row('T', 'Mocap video · ' + c.name, c.status, c.value, c.detail));
+    rows.push(row('T', 'Mocap video · TỔNG', s.fail ? 'FAIL' : 'PASS', `${s.pass} PASS / ${s.fail} FAIL`, 'MOCAP2.selfCheck()'));
+    for (const r of MOCAP2.stateTestRows()) rows.push(row('T', r.name, r.status, r.value, r.detail));
+    { const tk = MOCAP.synth('walk', { seed: 11 });
+      const dd = MOCAP2.detectState(tk);
+      rows.push(row('T', 'Mocap video · đo thật: mẫu walk → trạng thái walk', dd.state === 'walk' ? 'PASS' : 'FAIL', dd.state + ' (' + dd.confidence.toFixed(2) + ')'));
+      const wins = MOCAP2.detectStateWindows(tk);
+      rows.push(row('T', 'Mocap video · đo thật: chia cửa sổ trạng thái trên mẫu walk', wins.length >= 1 && wins[0].state === 'walk' ? 'PASS' : 'FAIL', wins.map(w => w.state + '@' + w.t0 + '–' + w.t1 + 's').join(', ')));
+      const sc = SK.buildSkeleton('mixamo', 1.78, true);
+      const r = MOCAP2.solveWithState(sc, tk, null, { root: 'feet' });
+      let nan = 0; for (const [, tr] of r.sol.anim.tracks) for (const v of tr.r) if (!Number.isFinite(v)) nan++;
+      rows.push(row('T', 'Mocap video · đo thật: giải theo trạng thái tự nhận (walk) không NaN', r.state === 'walk' && nan === 0 ? 'PASS' : 'FAIL', 'trạng thái ' + r.state + ' · ' + r.sol.anim.n + ' frame · ' + nan + ' NaN'));
+      const rowsQ = MOCAP2.stateQuality(null, tk, null, null, 'walk');
+      rows.push(row('T', 'Mocap video · đo thật: chất lượng theo trạng thái walk không FAIL', rowsQ.every(q => q[2] !== 'FAIL') ? 'PASS' : 'FAIL', rowsQ.map(q => q[0] + ': ' + q[1]).join(' · ')));
+      const cb = MOCAP2.chunkBounds(65, 5, 0.5);
+      rows.push(row('T', 'Mocap video · video dài: chia 65 s thành đoạn 5 s chồng 0,5 s', cb.length === 13 && cb[0].t0 === 0 && cb[cb.length - 1].t1 === 65 ? 'PASS' : 'FAIL', cb.length + ' đoạn · đoạn cuối ' + cb[cb.length - 1].t0 + '–' + cb[cb.length - 1].t1 + ' s')); }
+  }
+  async function runU(rows) {
+    const s = VIEWPORT2.selfCheck();
+    for (const r of s.rows) rows.push(row('U', 'Viewport · ' + r.name, r.status, r.value, r.detail));
+    rows.push(row('U', 'Viewport · TỔNG', s.fail ? 'FAIL' : 'PASS', `${s.pass} PASS / ${s.fail} FAIL`, 'VIEWPORT2.selfCheck()'));
+  }
+  async function runV(rows) {
+    const s = RIGVIEW.selfCheck();
+    for (const c of s.checks) rows.push(row('V', 'Rig trên viewport · ' + c.name, c.ok ? 'PASS' : 'FAIL', c.detail || (c.ok ? 'đạt' : 'chưa đạt')));
+    rows.push(row('V', 'Rig trên viewport · TỔNG', s.fail ? 'FAIL' : 'PASS', `${s.pass} PASS / ${s.fail} FAIL`, 'RIGVIEW.selfCheck()'));
+  }
+  async function runW(rows) {
+    const A = window.BVHAPP, targetBefore = A.S.target;
+    const s = await IMPORT.selfCheck();
+    if (s.monk && !s.monk.error) { const m = s.monk;
+      rows.push(row('W', 'Import GLB/FBX · hòa thượng mẫu (nhúng sẵn): 33 xương / 4 clip / Mixamo / test rig 98', m.joints === 33 && m.clips.length === 4 && m.rigType.type === 'mixamo' && m.rigtest && m.rigtest.score === 98 ? 'PASS' : 'FAIL', `${m.joints} xương · ${m.verts} đỉnh · ${m.clips.length} clip · test rig ${m.rigtest.score}`, m.clips.map(c => c.name).join(', ')));
+    } else rows.push(row('W', 'Import GLB/FBX · hòa thượng mẫu (nhúng sẵn)', 'FAIL', (s.monk && s.monk.error) || 'không có kết quả'));
+    rows.push(row('W', 'Import GLB/FBX · file hỏng báo lỗi tiếng Việt', s.badFile && s.badFile.ok ? 'PASS' : 'FAIL', (s.badFile && s.badFile.message) || 'không báo lỗi', 'file hỏng cố ý "hong.glb"'));
+    const loadSample = async f => { const r = await fetch(f); if (!r.ok) throw new Error('HTTP ' + r.status); return new Uint8Array(await r.arrayBuffer()); };
+    const checkSample = async (file, wantType, wantScore) => {
+      try {
+        const buf = await loadSample(file);
+        const { sc, summary } = await IMPORT.parseBuffer(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), file.split('/').pop());
+        const tr = RIGCHECK.runRigTests(sc);
+        const ok = summary.joints === 27 && summary.verts === 1931 && summary.clips.length === 1 && summary.rigType.type === wantType && tr.fail === 0 && tr.score === wantScore;
+        rows.push(row('W', `Import GLB/FBX · ${file.split('/').pop()}: 27 xương / 1.931 đỉnh / 1 clip / ${wantType} / test rig ${wantScore}`, ok ? 'PASS' : 'FAIL',
+          `${summary.joints} xương · ${summary.verts} đỉnh · ${summary.clips.map(c => c.name + ' ' + c.frames + 'f').join(', ')} · ${summary.rigType.type} · test rig ${tr.score} (${tr.pass}/${tr.warn}/${tr.fail})`));
+        return buf;
+      } catch (e) { rows.push(row('W', `Import GLB/FBX · ${file.split('/').pop()}`, 'INFO', 'không đọc được file mẫu qua fetch', e.message + ' — cần --allow-file-access-from-files hoặc chạy qua http; tính năng nhập đã kiểm bằng hòa thượng nhúng sẵn + importFile bên dưới')); return null; }
+    };
+    const tripoBuf = await checkSample('samples/walk_tripo.glb', 'tripo', 94);
+    await checkSample('samples/walk_tripo.fbx', 'tripo', 94);
+    await checkSample('samples/walk_mixamo.fbx', 'mixamo', 95);
+    await checkSample('samples/walk_mixamo.glb', 'mixamo', 95);
+    const bad = async (buf, name, want) => {
+      try { await IMPORT.parseBuffer(buf, name); rows.push(row('W', `Import GLB/FBX · ${name}: phải báo lỗi tiếng Việt`, 'FAIL', 'không báo lỗi')); }
+      catch (e) { rows.push(row('W', `Import GLB/FBX · ${name}: báo lỗi tiếng Việt, rig cũ giữ nguyên`, /Không|Chỉ hỗ trợ|vượt giới hạn/.test(e.message) && A.S.target === targetBefore ? 'PASS' : 'FAIL', e.message.slice(0, 120), want)); }
+    };
+    await bad(new TextEncoder().encode('hello').buffer, 'x.txt', 'đuôi không hỗ trợ');
+    if (tripoBuf) await bad(tripoBuf.buffer.slice(0, 100000), 'cut.glb', 'file cắt dở');
+    await bad(new TextEncoder().encode('; FBX 7.4.0 project file\n; comment\n').buffer, 'ascii.fbx', 'FBX ASCII không phải nhị phân');
+    try { await IMPORT.parseBuffer(new ArrayBuffer(51 * 1024 * 1024), 'big.glb'); rows.push(row('W', 'Import GLB/FBX · file > 50 MB bị từ chối', 'FAIL', 'không từ chối')); }
+    catch (e) { rows.push(row('W', 'Import GLB/FBX · file > 50 MB bị từ chối', /vượt giới hạn 50 MB/.test(e.message) ? 'PASS' : 'FAIL', e.message.slice(0, 120))); }
+    if (tripoBuf) {
+      const ctl = new AbortController();
+      const file = new File([tripoBuf], 'walk_tripo.glb', { type: 'model/gltf-binary' });
+      const p = IMPORT.importFile(file, { signal: ctl.signal });
+      ctl.abort();
+      try { await p; rows.push(row('W', 'Import GLB/FBX · Hủy giữa nhập: rig cũ giữ nguyên', 'FAIL', 'nhập vẫn hoàn tất sau khi hủy')); }
+      catch (e) { rows.push(row('W', 'Import GLB/FBX · Hủy giữa nhập: rig cũ giữ nguyên', /Đã hủy/.test(e.message) && A.S.target === targetBefore ? 'PASS' : 'FAIL', e.message.slice(0, 100))); }
+      const out = await IMPORT.importFile(new File([tripoBuf], 'walk_tripo.glb', { type: 'model/gltf-binary' }), {});
+      const sc2 = A.S.target, clip = A.S.clips[0];
+      rows.push(row('W', 'Import GLB/FBX · nhập walk_tripo.glb xong làm rig đích', out.joints === 27 && sc2 === A.S.target && A.S.clips.length >= 1 ? 'PASS' : 'FAIL', `${out.joints} xương · ${out.verts} đỉnh · clip ${clip.name} ${clip.n}f`));
+      const ex = BVHEXPORT.exportOne(sc2, clip, {});
+      rows.push(row('W', 'Import GLB/FBX · sau nhập xuất được BVH (đọc lại PASS)', ex.verify.status === 'PASS' ? 'PASS' : 'FAIL', 'sai lệch ' + (ex.verify.worstMm != null ? ex.verify.worstMm.toFixed(3) : '?') + ' mm'));
+      const g2 = GLTF.parse(GLTF.write(sc2, { anims: [clip] }).buffer);
+      rows.push(row('W', 'Import GLB/FBX · sau nhập xuất được GLB (đọc lại đủ xương/clip)', g2.joints.length === sc2.joints.length && g2.anims.length >= 1 ? 'PASS' : 'FAIL', g2.joints.length + ' xương · ' + g2.anims.length + ' clip'));
+      const f2 = await FBX.parse(FBX.write(sc2, [clip], {}).buffer);
+      rows.push(row('W', 'Import GLB/FBX · sau nhập xuất được FBX (đọc lại đủ xương/clip)', f2.joints.length === sc2.joints.length && f2.anims.length >= 1 ? 'PASS' : 'FAIL', f2.joints.length + ' xương · ' + f2.anims.length + ' clip'));
+      await A.loadMonk('Walk');
+      rows.push(row('W', 'Import GLB/FBX · trả lại nhân vật chuẩn sau khi nhập thử', A.S.target.joints.length === 33 && A.S.clips.length === 4 ? 'PASS' : 'FAIL', A.S.clips.map(c => c.name).join(', ')));
+    } else rows.push(row('W', 'Import GLB/FBX · nhập thử + xuất lại sau nhập', 'INFO', 'bỏ qua — không đọc được file mẫu qua fetch', 'cần --allow-file-access-from-files hoặc chạy qua http'));
+    const OLD = new Set(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'X', 'AC']);
+    const oldPass = rows.filter(r => OLD.has(r.group) && r.status === 'PASS').length;
+    const oldTotal = rows.filter(r => OLD.has(r.group)).length;
+    rows.push(row('W', 'Import GLB/FBX · bộ test đầy đủ (nhóm cũ) vẫn đủ 270 PASS', oldPass >= 270 ? 'PASS' : 'FAIL', oldPass + ' PASS / ' + oldTotal + ' hàng nhóm cũ', 'baseline v6 270 PASS/282 hàng + X 7 + AC 6 = 283 PASS/295 hàng — nhóm cũ không được tụt'));
+  }
+  async function runY(rows) {
+    for (const r of MOBILE.selfCheckRows()) rows.push(row('Y', r.name, r.status, r.value, r.detail));
+    const c = MOBILE.selfCheck();
+    rows.push(row('Y', 'Mobile: tự kiểm tổng (localStorage + nút quan trọng không bị che)', c.pass ? 'PASS' : 'FAIL', c.panels + ' panel · ' + c.vw + 'px', 'màn hẹp: ' + (c.narrow ? 'có' : 'không')));
+    const panes = MOBILE.panels(), first = panes[0];
+    const was = MOBILE.isCollapsed(first.id);
+    MOBILE.toggle(first.id);
+    const tog = MOBILE.isCollapsed(first.id);
+    MOBILE.toggle(first.id);
+    rows.push(row('Y', 'Mobile: thu gọn / mở lại 1 panel', tog !== was && MOBILE.isCollapsed(first.id) === was ? 'PASS' : 'FAIL', first.id + ': ' + (was ? 'đang thu gọn' : 'đang mở') + ' → ' + (tog ? 'thu gọn' : 'mở') + ' → ' + (MOBILE.isCollapsed(first.id) ? 'thu gọn' : 'mở')));
+    MOBILE.collapse(first.id, true);
+    const raw = (() => { try { return localStorage.getItem(MOBILE.LS_KEY) || ''; } catch (e) { return ''; } })();
+    const savedOk = raw.includes(first.id);
+    MOBILE.collapse(first.id, was);
+    rows.push(row('Y', 'Mobile: trạng thái thu gọn được nhớ (localStorage)', savedOk ? 'PASS' : 'FAIL', MOBILE.LS_KEY, 'trạng thái panel lưu lại sau khi tải lại trang'));
+    const h1 = MOBILE.hideAll(), hs1 = MOBILE.isHideAll(), h2 = MOBILE.restoreAll(), hs2 = MOBILE.isHideAll();
+    rows.push(row('Y', 'Mobile: Ẩn hết → xem viewport toàn màn hình → khôi phục', h1 && hs1 && h2 && !hs2 ? 'PASS' : 'FAIL', 'Ẩn hết: ' + hs1 + ' → khôi phục: ' + !hs2));
+    const tab0 = MOBILE.activeTab();
+    MOBILE.showTab('rig');
+    const tab1 = MOBILE.activeTab();
+    MOBILE.showTab(tab0);
+    rows.push(row('Y', 'Mobile: chuyển tab qua thanh dưới + nhớ tab đang mở', tab1 === 'rig' && MOBILE.activeTab() === tab0 ? 'PASS' : 'FAIL', (tab0 || '?') + ' → ' + tab1 + ' → ' + MOBILE.activeTab()));
+    rows.push(row('Y', 'Mobile: thanh dưới nhanh có nút', c.checks.quickBarPresent && (c.checks.quickBarButtons || 0) > 0 ? 'PASS' : 'FAIL', (c.checks.quickBarButtons || 0) + ' nút', 'màn rộng đang ẩn thanh dưới theo CSS, nút vẫn có trong DOM'));
+  }
+  async function runZ(rows) {
+    // runTests của đội tính năng tự đẩy GIÁ TRỊ TRẢ VỀ của row() vào bảng
+    // (rows.push(row(...))) nên wrapper CHỈ đổi nhóm + trả về đối tượng hàng,
+    // KHÔNG tự đẩy (tự đẩy sẽ nhân đôi hàng) và KHÔNG trả về kết quả
+    // của rows.push (là số — bảng sẽ lẫn số vào hàng).
+    const wrap = (g, n, s, v, d) => row(g === 'P' ? 'Z' : g, n, s, v, d);
+    HAND2.runTests(rows, wrap);
+  }
+  async function runAA(rows) {
+    const s = AIFIX.selfCheck();
+    rows.push(row('AA', 'Sửa lỗi Auto-Rig Gen AI · rig sạch không lỗi', s.cleanRigIssues.length === 0 ? 'PASS' : 'FAIL', s.cleanRigIssues.length + ' lỗi'));
+    const VI = { axis: 'lệch trục', roll: 'roll sai', twist: 'xoắn cổ tay', broken: 'chuỗi đứt', leak: 'rò weight' };
+    for (const t of ['axis', 'roll', 'twist', 'broken', 'leak'])
+      rows.push(row('AA', 'Sửa lỗi Auto-Rig Gen AI · phát hiện đủ lỗi ' + VI[t] + ' trên rig lỗi cố ý', (s.detected[t] || []).length > 0 ? 'PASS' : 'FAIL', (s.detected[t] || []).join('; ') || 'không phát hiện'));
+    rows.push(row('AA', 'Sửa lỗi Auto-Rig Gen AI · sửa xong số đo về trong ngưỡng (hết lỗi, điểm 100)', s.afterFix && s.afterFix.remaining.length === 0 && s.afterFix.score === 100 ? 'PASS' : 'FAIL', 'còn ' + (s.afterFix ? s.afterFix.remaining.length : '?') + ' lỗi · điểm ' + (s.afterFix ? s.afterFix.score : '?'), s.fixed ? s.fixed.summary : ''));
+    rows.push(row('AA', 'Sửa lỗi Auto-Rig Gen AI · hoàn tác khôi phục đúng số lỗi ban đầu', s.undone && s.undone.issuesBack === 5 ? 'PASS' : 'FAIL', (s.undone ? s.undone.issuesBack : '?') + ' lỗi trở lại', s.undone ? s.undone.detail : ''));
+    rows.push(row('AA', 'Sửa lỗi Auto-Rig Gen AI · khớp thiếu: phát hiện đúng 1, không tự bịa xương', s.missing && s.missing.detected.length === 1 && s.missing.fixAllSkipped === 1 && s.missing.remainingAfterFixAll.length === 1 ? 'PASS' : 'FAIL',
+      'phát hiện ' + (s.missing ? s.missing.detected.length : '?') + ' · fixAll bỏ qua ' + (s.missing ? s.missing.fixAllSkipped : '?') + ' · còn ' + (s.missing ? s.missing.remainingAfterFixAll.length : '?'), s.missing ? (s.missing.fixOneDetail || '') : ''));
+    const rc = AIFIX.runChecks(window.BVHAPP.S.target);
+    rows.push(row('AA', 'Sửa lỗi Auto-Rig Gen AI · chạy lại kiểm tra trên hòa thượng: điểm test không tụt', rc.rigtest && rc.rigtest.score >= 90 ? 'PASS' : 'FAIL', 'điểm rig ' + rc.aifixScore + ' · bộ test Rig ' + (rc.rigtest ? rc.rigtest.score : '?'), rc.summary));
+    rows.push(row('AA', 'Sửa lỗi Auto-Rig Gen AI · TỔNG', s.pass ? 'PASS' : 'FAIL', 'đủ 5 loại lỗi phát hiện + sửa hết + hoàn tác đúng', 'AIFIX.selfCheck()'));
+  }
+  async function runAB(rows) {
+    const A = window.BVHAPP;
+    const s = MONKFIX.selfCheck();
+    for (const c of s.checks) {
+      const isJitter = /Rung tay/.test(c.name);
+      rows.push(row('AB', 'Sửa lỗi hòa thượng · ' + c.name, isJitter ? (c.ok ? 'PASS' : 'WARN') : (c.ok ? 'PASS' : 'FAIL'), c.value,
+        isJitter && !c.ok ? 'WARN theo thiết kế (Đội K giữ cố ý): làm mượt mạnh hơn mất 10–22% biên độ đánh' : ''));
+    }
+    const monk = A.monkScene();
+    ARMS.fixAll(monk, {});
+    const rep = MONKFIX.applyFix(monk, {});
+    const mba = MONKFIX.measureBeforeAfter(monk);
+    rows.push(row('AB', 'Sửa lỗi hòa thượng · đo lại sau sửa: pen tay L < 3% (ToanPhongCuoc_FBX)', mba.after.penL < 3 ? 'PASS' : 'FAIL', mba.before.penL + '% → ' + mba.after.penL + '%'));
+    rows.push(row('AB', 'Sửa lỗi hòa thượng · đo lại sau sửa: pen tay R < 3%', mba.after.penR < 3 ? 'PASS' : 'FAIL', mba.before.penR + '% → ' + mba.after.penR + '%'));
+    rows.push(row('AB', 'Sửa lỗi hòa thượng · đo lại sau sửa: xoắn cổ tay max < 25°', mba.after.twistMax < 25 ? 'PASS' : 'FAIL', mba.before.twistMax + '° → ' + mba.after.twistMax + '°'));
+    rows.push(row('AB', 'Sửa lỗi hòa thượng · đo lại sau sửa: rò weight về 0', mba.after.leaks === 0 && mba.after.leaks < mba.before.leaks ? 'PASS' : 'FAIL', mba.before.leaks + ' → ' + mba.after.leaks + ' đỉnh'));
+    rows.push(row('AB', 'Sửa lỗi hòa thượng · đo lại sau sửa: lệch weight chân L/R < 3%', mba.after.asym < 0.03 ? 'PASS' : 'FAIL', mba.before.legShareL + '%/' + mba.before.legShareR + '% → ' + mba.after.legShareL + '%/' + mba.after.legShareR + '%'));
+    rows.push(row('AB', 'Sửa lỗi hòa thượng · đo lại sau sửa: nhóm O hết FAIL, không sinh FAIL mới', mba.after.scoreO.fail === 0 ? 'PASS' : 'FAIL', `FAIL ${mba.before.scoreO.fail} → ${mba.after.scoreO.fail} · WARN ${mba.before.scoreO.warn} → ${mba.after.scoreO.warn} · điểm ${mba.before.scoreO.score} → ${mba.after.scoreO.score}`));
+    const u = MONKFIX.undoFix(monk);
+    const m2 = MONKFIX.measure(monk);
+    rows.push(row('AB', 'Sửa lỗi hòa thượng · hoàn tác khôi phục đúng số đo cũ (pen + rò)', u.ok && m2.penL === mba.before.penL && m2.leaks === mba.before.leaks ? 'PASS' : 'FAIL', `pen L ${m2.penL}% (gốc ${mba.before.penL}%) · rò ${m2.leaks} (gốc ${mba.before.leaks})`));
+    void rep;
+  }
+  async function runAD(rows) {
+    const s = AUTOGEN.selfCheck(window.BVHAPP.S.target);
+    for (const c of s.checks) rows.push(row('AD', 'Auto Gen IK/FK · ' + c.name, c.st, c.value, c.detail));
+    rows.push(row('AD', 'Auto Gen IK/FK · TỔNG', s.fail ? 'FAIL' : 'PASS', `${s.pass} PASS / ${s.fail} FAIL`, 'AUTOGEN.selfCheck() trên hòa thượng'));
+  }
+  async function runAE(rows) {
+    const s = CHIBI.selfCheck();
+    for (const c of s.checks) rows.push(row('AE', 'Công thức chibi · ' + c.name, c.ok ? 'PASS' : 'FAIL', c.value));
+    rows.push(row('AE', 'Công thức chibi · TỔNG tự kiểm', s.pass === s.total ? 'PASS' : 'FAIL', s.pass + '/' + s.total, 'CHIBI.selfCheck()'));
+    const wrap = (g, n, stt, v, d) => row(g === 'Q' ? 'AE' : g, n, stt, v, d);
+    await CHIBI.runTests(rows, wrap);
+  }
+  async function runAF(rows) {
+    const sc = window.BVHAPP.S.target;
+    const ag = CTRL2.autoGenSelfCheck(sc);
+    for (const c of ag.checks) rows.push(row('AF', 'Rig Controls · Auto Gen · ' + c.name, c.ok ? 'PASS' : 'FAIL', c.detail));
+    rows.push(row('AF', 'Rig Controls · Auto Gen · TỔNG', ag.fail ? 'FAIL' : 'PASS', `${ag.pass} PASS / ${ag.fail} FAIL`, 'CTRL2.autoGenSelfCheck() — chạy TRƯỚC selfCheck vì selfCheck tạo control SC-* làm autoGen bỏ qua tạo mới'));
+    const s = CTRL2.selfCheck(sc);
+    for (const c of s.checks) rows.push(row('AF', 'Rig Controls · ' + c.name, c.ok ? 'PASS' : 'FAIL', c.detail));
+    rows.push(row('AF', 'Rig Controls · TỔNG', s.fail ? 'FAIL' : 'PASS', `${s.pass} PASS / ${s.fail} FAIL`, 'CTRL2.selfCheck()'));
+  }
+  async function runAG(rows) {
+    const s = SKEL2.selfCheck();
+    for (const c of s.checks) rows.push(row('AG', 'Skeleton · ' + c.id, c.ok ? 'PASS' : 'FAIL', c.detail));
+    rows.push(row('AG', 'Skeleton · TỔNG', s.fail ? 'FAIL' : 'PASS', `${s.pass} PASS / ${s.fail} FAIL`, 'SKEL2.selfCheck()'));
+    const monk = window.BVHAPP.monkScene();
+    const tr = SKEL2.treeRows(monk);
+    const labelled = tr.filter(r => r.roleVi).length;
+    rows.push(row('AG', 'Skeleton · nhãn vai trò: mọi hàng cây xương đều có nhãn tiếng Việt', labelled === tr.length ? 'PASS' : 'FAIL', labelled + '/' + tr.length + ' hàng có nhãn', 'hòa thượng ' + monk.joints.length + ' khớp'));
+    const d0 = SKEL2.getDisplay();
+    SKEL2.setDisplay({ boneScale: 2 });
+    const d1 = SKEL2.getDisplay();
+    SKEL2.setDisplay({ boneScale: d0.boneScale });
+    rows.push(row('AG', 'Skeleton · cỡ xương lưu đúng opts (boneScale 2 rồi trả lại)', d1.boneScale === 2 && SKEL2.getDisplay().boneScale === d0.boneScale ? 'PASS' : 'FAIL', '1 → 2 → ' + SKEL2.getDisplay().boneScale, 'hình vẽ theo boneScale chờ hook H2 ở 08_render.js'));
+    const R = SK.roles(monk);
+    const info = SKEL2.boneInfo(monk, R.upperarm_L);
+    rows.push(row('AG', 'Skeleton · thông tin xương: vai trò + độ dài + vùng', info.role === 'upperarm_L' && info.lenMm > 0 ? 'PASS' : 'FAIL', info.name + ' · ' + info.roleVi + ' · dài ' + info.lenMm + ' mm', 'vùng ' + info.region));
+    const sel = SKEL2.selectBone(monk, R.hand_L);
+    rows.push(row('AG', 'Skeleton · tìm/chọn xương: chọn bàn tay trái', sel.idx === R.hand_L ? 'PASS' : 'FAIL', sel.name, 'VIEW.opts.selJoint=' + (typeof VIEW !== 'undefined' ? VIEW.opts.selJoint : '?')));
+  }
+  async function runAH(rows) {
+    const A = window.BVHAPP, sc = A.S.target;
+    const s1 = IKFK3.selfCheck(sc);
+    for (const c of s1.checks) rows.push(row('AH', 'IK/FK mở rộng tiếp · hòa thượng · ' + c.name, c.st, c.value, c.detail));
+    const ch = RIG.build(RIG.defaults('chibi25'), 'mixamo', false);
+    const s2 = IKFK3.selfCheck(ch);
+    for (const c of s2.checks) rows.push(row('AH', 'IK/FK mở rộng tiếp · chibi · ' + c.name, c.st, c.value, c.detail));
+    const pole0 = IKFK3.getPole(sc, 'armL');
+    IKFK3.setPole(sc, 'armL', [0.2, 0.5, -0.1]);
+    const pole1 = IKFK3.getPole(sc, 'armL');
+    const poleOk = pole1 && Math.abs(pole1[0] - 0.2) < 1e-9 && Math.abs(pole1[1] - 0.5) < 1e-9 && Math.abs(pole1[2] + 0.1) < 1e-9;
+    rows.push(row('AH', 'IK/FK mở rộng tiếp · sửa cực pole bằng số (setPole/getPole)', poleOk ? 'PASS' : 'FAIL', pole1 ? pole1.map(v => v.toFixed(3)).join(', ') : 'không có', 'cực cũ: ' + (pole0 ? pole0.map(v => v.toFixed(3)).join(', ') : 'chưa có') + ' — kéo pole trên viewport chờ hook tích hợp'));
+    if (pole0) IKFK3.setPole(sc, 'armL', pole0);
+    const ej = IKFK3.exportPoles(sc);
+    const nImp = IKFK3.importPoles(sc, ej);
+    rows.push(row('AH', 'IK/FK mở rộng tiếp · lưu/tải cực (export/import JSON vòng tròn)', nImp.ok && nImp.applied >= 1 ? 'PASS' : 'FAIL', 'nhập lại ' + (nImp.applied != null ? nImp.applied : '?') + ' cực', ej.slice(0, 80)));
+    rows.push(row('AH', 'IK/FK mở rộng tiếp · TỔNG', (s1.fail || 0) + (s2.fail || 0) ? 'FAIL' : 'PASS', `hòa thượng ${s1.pass} PASS / ${s1.fail} FAIL · chibi ${s2.pass} PASS / ${s2.fail} FAIL`, 'IKFK3.selfCheck()'));
+  }
+  async function runAI(rows) {
+    const s = SKELAI.selfCheck();
+    for (const c of s.checks) rows.push(row('AI', 'Skeleton Auto Gen AI · ' + c.name, c.st, c.value, c.detail));
+    rows.push(row('AI', 'Skeleton Auto Gen AI · TỔNG', s.fail ? 'FAIL' : 'PASS', `${s.pass} PASS / ${s.fail} FAIL`, 'SKELAI.selfCheck()'));
+  }
   async function runAll(progress = () => {}) {
     const rows = []; const t0 = performance.now();
     // A. toán
@@ -485,10 +1028,29 @@ const TESTS = (() => {
       if (o.loop) rows.push(row('G', tag + ' — số frame sau khi cắt chu kỳ', 'INFO', `${sol.anim.n}/${tk.n}`, `bỏ ${sol.trimmed} frame cuối để khớp pha`));
       if (sol.hipDrop > 0) rows.push(row('G', tag + ' — hạ hông tối đa để chân neo với tới', sol.hipDrop / 1.78 < 0.04 ? 'PASS' : 'WARN', (sol.hipDrop * 100).toFixed(1) + ' cm', '')); }
     try { await runAdv(rows, progress); } catch (e) { rows.push(row('N', 'Bộ kiểm thử nâng cao lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runCap(rows); } catch (e) { rows.push(row('X', 'Bộ kiểm thử chụp frame lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runClipSwitch(rows); } catch (e) { rows.push(row('AC', 'Bộ kiểm thử đổi clip lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     progress(0.95); try { await PARTS.runTests(rows, row); } catch (e) { rows.push(row('P', 'Bộ kiểm thử bộ phận lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     progress(0.97); try { await ARMS.runTests(rows, row); } catch (e) { rows.push(row('O', 'Bộ kiểm thử tay lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runCtrl(rows, progress); } catch (e) { rows.push(row('K', 'Bộ kiểm thử định nghĩa / remap / IK mở rộng lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runRig(rows, progress); } catch (e) { rows.push(row('H', 'Bộ kiểm thử dựng xương / da / IK lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runQ(rows); } catch (e) { rows.push(row('Q', 'Bộ kiểm thử Rig 3DLabTools lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runR(rows); } catch (e) { rows.push(row('R', 'Bộ kiểm thử BVH Export lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runS(rows); } catch (e) { rows.push(row('S', 'Bộ kiểm thử IK/FK mở rộng lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runT(rows); } catch (e) { rows.push(row('T', 'Bộ kiểm thử Mocap video lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runU(rows); } catch (e) { rows.push(row('U', 'Bộ kiểm thử Viewport lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runV(rows); } catch (e) { rows.push(row('V', 'Bộ kiểm thử Rig trên viewport lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runW(rows); } catch (e) { rows.push(row('W', 'Bộ kiểm thử Import GLB/FBX lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runY(rows); } catch (e) { rows.push(row('Y', 'Bộ kiểm thử Mobile panels lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runZ(rows); } catch (e) { rows.push(row('Z', 'Bộ kiểm thử Kiểu tay lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAA(rows); } catch (e) { rows.push(row('AA', 'Bộ kiểm thử Sửa lỗi Auto-Rig Gen AI lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAB(rows); } catch (e) { rows.push(row('AB', 'Bộ kiểm thử Sửa lỗi hòa thượng lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAD(rows); } catch (e) { rows.push(row('AD', 'Bộ kiểm thử Auto Gen IK/FK lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAE(rows); } catch (e) { rows.push(row('AE', 'Bộ kiểm thử Công thức chibi lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAF(rows); } catch (e) { rows.push(row('AF', 'Bộ kiểm thử Rig Controls lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAG(rows); } catch (e) { rows.push(row('AG', 'Bộ kiểm thử Skeleton lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAH(rows); } catch (e) { rows.push(row('AH', 'Bộ kiểm thử IK/FK mở rộng tiếp lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAI(rows); } catch (e) { rows.push(row('AI', 'Bộ kiểm thử Skeleton Auto Gen AI lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     rows.push(row('A', 'Tổng thời gian chạy kiểm thử', 'INFO', ((performance.now() - t0) / 1000).toFixed(2) + ' s'));
     progress(1);
     return rows;

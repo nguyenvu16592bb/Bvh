@@ -74,14 +74,33 @@
   // ---------- lăn chân ----------
   $('bFrApply').onclick = () => A.quickEdit(p => { const sc = TS(); if (val('frL')) ADV.footRoll(sc, p, 'L', val('frL')); if (val('frR')) ADV.footRoll(sc, p, 'R', val('frR')); return sc.joints; }, 'Đã lăn bàn chân');
   // ---------- chụp frame / kiểm thử hình ----------
-  function addShot(label, url) { CAP.shots.push({ label, url }); const g = $('capGal'); const f = document.createElement('figure'); f.innerHTML = `<img src="${url}" alt=""><figcaption>${A.esc(label)}</figcaption>`; f.querySelector('img').onclick = () => CAP.dl(url, label.replace(/[^\w.-]+/g, '_') + '.png'); g.prepend(f); }
-  $('bCapOne').onclick = () => { if (!TI()) return; const k = S.anim ? A.frameK() : 0; const url = CAP.frame(TI(), S.anim, k, { view: $('capView').value || null, overlays: true, grid: true }); addShot(`${TS().name} frame ${k}`, url); CAP.dl(url, `${TS().name}_f${k}.png`); };
+  /* Đội H (v7): mỗi ảnh có id riêng + nút xoá 1 ảnh; nhãn chuẩn "clip · frame k · s";
+     tên file tải xuống khử ký tự lạ (trước đây tên file từ tên nhân vật/clip giữ
+     nguyên khoảng trắng/ký tự lạ, có thể lưu sai tên trên điện thoại). Ảnh chụp
+     chỉ mất khi tải lại trang (giữ trong bộ nhớ + DOM): đổi tab/đổi clip vẫn còn. */
+  const shotFile = label => label.replace(/[^\w.-]+/g, '_') + '.png';
+  function addShot(label, url) { const id = CAP.nextShotId(); CAP.shots.push({ id, label, url }); const g = $('capGal'); const f = document.createElement('figure'); f.dataset.shot = id;
+    f.innerHTML = `<img src="${url}" alt=""><figcaption><span>${A.esc(label)}</span><button class="tbtn capdel" title="Xoá ảnh này">✕</button></figcaption>`;
+    f.querySelector('img').onclick = () => CAP.dl(url, shotFile(label));
+    f.querySelector('.capdel').onclick = ev => { ev.stopPropagation(); removeShot(id); };
+    g.prepend(f); return id; }
+  function removeShot(id) { const i = CAP.shots.findIndex(s => s.id === id); if (i >= 0) CAP.shots.splice(i, 1);
+    const f = document.querySelector(`#capGal figure[data-shot="${id}"]`); if (f) f.remove(); }
+  function clearShots() { CAP.shots.length = 0; $('capGal').innerHTML = ''; }
+  $('bCapClear').onclick = () => { if (!CAP.shots.length) return; clearShots(); status('Đã xoá hết ảnh chụp'); };
+  $('bCapOne').onclick = () => { if (!TI()) return; const k = S.anim ? A.frameK() : 0; const a = S.anim;
+    /* ảnh chụp đơn: căn khung vào nhân vật ở đúng frame k (fit mặc định trong
+       CAP.frame, khớp khung hình với bảng frame) và KHÔNG lấy lớp phủ debug
+       (điểm mocap / tay nắm / vòng xoay — bảng frame vốn đã tắt), chỉ giữ lưới */
+    const url = CAP.frame(TI(), a, k, { view: $('capView').value || null, overlays: false, grid: true });
+    const label = CAP.shotLabel(a ? a.name : TS().name, k, a ? a.fps : 0); addShot(label, url); CAP.dl(url, shotFile(label)); };
   $('bCapSheet').onclick = () => { if (!TI()) return; const n = Math.max(2, val('capN')); const a = S.anim; const frames = a ? Array.from({ length: n }, (_, i) => Math.round(i * (a.n - 1) / (n - 1))) : [0];
-    const url = CAP.sheet(TI(), a, frames, { view: $('capView').value || 'front', cols: n > 9 ? 4 : 3 }); addShot(`Bảng ${frames.length} frame — ${a ? a.name : 'nghỉ'}`, url); CAP.dl(url, `${TS().name}_bang_frame.png`); };
+    const url = CAP.sheet(TI(), a, frames, { view: $('capView').value || 'front', cols: n > 9 ? 4 : 3 });
+    const label = `Bảng ${frames.length} frame — ${a ? a.name : 'nghỉ'}${a ? ` · ${(frames[0] / a.fps).toFixed(2)}–${(frames[frames.length - 1] / a.fps).toFixed(2)}s` : ''}`; addShot(label, url); CAP.dl(url, shotFile(label)); };
   $('bCapTest').onclick = async () => { const sc = TS(); if (!sc) return; const anim = S.anim || RIG.romAnim(sc); if (!sc.meshes.length) status('Rig không có mesh: chỉ kiểm thử BVH'); $('bCapTest').disabled = true; status('Đang chụp & so khớp hình…');
     try { const r = await CAP.visualTest(sc, anim, { view: $('capView').value || 'front' }); for (const im of r.imgs) addShot(im.label, im.url); S.testRows = r.rows.concat(S.testRows.filter(x => x.group !== 'M')); A.renderTests(); $('tFilter').value = ''; A.renderTests();
       log(`Kiểm thử hình: ${r.rows.filter(x => x.status === 'PASS').length}/${r.rows.length} PASS`); status('Kiểm thử hình xong (nhóm M)'); } catch (e) { log('Kiểm thử hình lỗi:', e.message); } finally { $('bCapTest').disabled = false; } };
   S.onTarget.push(() => { srcList(); X.cons = X.cons.filter(c => false); renderCons(); $('smartTbl').innerHTML = ''; });
   const init = () => { if (TS()) { srcList(); renderCons(); } else setTimeout(init, 250); }; init();
-  Object.assign(A, { X, lockFeet, scanSmart: scan, addShot });
+  Object.assign(A, { X, lockFeet, scanSmart: scan, addShot, removeShot, clearShots });
 })();

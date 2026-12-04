@@ -26,6 +26,10 @@
   // ---- rig đích
   async function setTarget(sc) {
     if (S.targetItem) VIEW.remove(S.targetItem); S.target = sc; S.targetItem = await VIEW.add(sc, { label: 'Rig đích' }); S.anim = null; S.sol = null; S.activeClip = -1; S.frame = 0;
+    /* Đội L (v7): dựng lại danh sách clip theo rig mới — clip của rig cũ giữ lại sẽ
+       áp track theo chỉ số node của rig cũ lên rig mới: nhân vật gập/bẹp + quality()
+       đọc sc.nodes[j].name của track lạ → TypeError "reading 'name'" khi bấm clip. */
+    S.clips = (sc.anims || []).map(a => ({ ...a, name: a.name })); renderClips();
     const roles = SK.roles(sc), h = SK.height(sc);
     const want = ['hips', 'spine', 'chest', 'neck', 'head', 'shoulder_L', 'upperarm_L', 'lowerarm_L', 'hand_L', 'shoulder_R', 'upperarm_R', 'lowerarm_R', 'hand_R', 'upperleg_L', 'lowerleg_L', 'foot_L', 'toe_L', 'upperleg_R', 'lowerleg_R', 'foot_R', 'toe_R'];
     $('roleTable').innerHTML = '<tr><th>Vai trò</th><th>Xương nhận ra</th></tr>' + want.map(r => `<tr><td>${r}</td><td>${r in roles ? '✓ ' + esc(sc.nodes[roles[r]].name) : '<span class="st FAIL">thiếu</span>'}</td></tr>`).join('');

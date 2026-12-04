@@ -21,6 +21,7 @@ const MOCAP = (() => {
   const MP_VER = '0.10.14';
   const MODELS = { lite: 'pose_landmarker_lite', full: 'pose_landmarker_full', heavy: 'pose_landmarker_heavy' };
   let landmarker = null, landmarkerKey = '';
+  let _mpTs = 0; function nextMpTs() { const n = performance.now(); _mpTs = Math.max(_mpTs + 1, n); return _mpTs; } // v7 tích hợp: timestamp tăng đơn điệu chung cho mọi lần gọi detectForVideo — ts cục bộ bắt đầu lại từ 1 làm lần chạy video thứ 2 lỗi INVALID_ARGUMENT (kỳ vọng >5.495.001 µs, nhận 1.000 µs)
   async function loadMP(model = 'full', delegate = 'GPU', log = () => {}, customModel = null) {
     const key = model + delegate + (customModel ? customModel.name : '');
     if (landmarker && landmarkerKey === key) return landmarker;
@@ -47,9 +48,9 @@ const MOCAP = (() => {
     const lm = await loadMP(opts.model, opts.delegate, log, opts.customModel);
     const fps = opts.fps || 30, t0 = opts.start || 0, t1 = Math.min(opts.end || video.duration, video.duration);
     const n = Math.max(1, Math.floor((t1 - t0) * fps) + 1); const tk = newTake(n, fps, 'video'); tk.aspect = video.videoWidth / video.videoHeight;
-    let ts = 1; const seek = t => new Promise(r => { const h = () => { video.removeEventListener('seeked', h); r(); }; video.addEventListener('seeked', h); video.currentTime = t; });
+    const seek = t => new Promise(r => { const h = () => { video.removeEventListener('seeked', h); r(); }; video.addEventListener('seeked', h); video.currentTime = t; });
     for (let k = 0; k < n; k++) { if (signal && signal.aborted) throw new Error('Đã dừng');
-      await seek(t0 + k / fps); const res = lm.detectForVideo(video, ts); ts += Math.round(1000 / fps);
+      await seek(t0 + k / fps); const res = lm.detectForVideo(video, nextMpTs());
       storeResult(tk, k, res); onFrame && onFrame(k, n, tk); if (k % 4 === 0) await new Promise(r => setTimeout(r, 0)); }
     return tk;
   }
@@ -60,7 +61,7 @@ const MOCAP = (() => {
     const start = performance.now(); let k = 0;
     while (k < n) { if (signal && signal.aborted) break; await new Promise(r => requestAnimationFrame(r));
       const t = (performance.now() - start) / 1000; const want = Math.floor(t * fps); if (want < k) continue;
-      const res = lm.detectForVideo(video, performance.now()); while (k <= want && k < n) { storeResult(tk, k, res); k++; } onFrame && onFrame(k - 1, n, tk); }
+      const res = lm.detectForVideo(video, nextMpTs()); while (k <= want && k < n) { storeResult(tk, k, res); k++; } onFrame && onFrame(k - 1, n, tk); }
     tk.n = k; return tk;
   }
 

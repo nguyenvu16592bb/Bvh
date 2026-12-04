@@ -59,6 +59,15 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{border-bottom:1
 .bodymap button small{display:block;color:var(--mut);font:10px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bodymap button.ok{border-color:#2f8f5b;background:#15281f}.bodymap button.miss{border-color:#9a3a3a;background:#2a1717}.bodymap button.armed{outline:2px solid var(--acc);background:#1b2f4d}
 .rmrow{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:3px 6px;align-items:center}.rmrow select{width:100%;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:6px;font:11px var(--mono)}
+/* Bảng ảnh chụp frame (tab 5): lưới riêng từng ô, không dùng vị trí tuyệt đối.
+   Đội H (v7): mỗi ô là 1 figure trong grid — khoảng cách rõ ràng, ảnh co theo ô,
+   không tràn/đè lên ô khác ở mọi bề rộng (kể cả màn điện thoại hẹp). */
+#capGal{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:8px 0;align-items:start}
+#capGal figure{position:static;min-width:0;margin:0;background:#11151c;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#capGal img{width:100%;height:auto;display:block;cursor:zoom-in;opacity:1;filter:none}
+#capGal figcaption{display:flex;justify-content:space-between;align-items:center;gap:6px;font:11px var(--mono);color:var(--mut);padding:4px 6px}
+#capGal figcaption span{min-width:0;overflow-wrap:anywhere}
+#capGal .capdel{flex:none;padding:1px 7px;min-width:0;font-size:12px}
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:8px 0}.gallery figure{margin:0;background:#11151c;border:1px solid var(--line);border-radius:8px;overflow:hidden}.gallery img{width:100%;display:block;cursor:zoom-in}.gallery figcaption{font:11px var(--mono);color:var(--mut);padding:4px 6px}
 /* thanh cuộn luôn hiện cho menu phải */
 .pane{overflow-y:scroll;scrollbar-width:auto;scrollbar-color:#566074 #12151c;scroll-behavior:smooth}
@@ -93,6 +102,7 @@ details.sec>div{padding:2px 12px 10px}
   aside{flex:1;min-height:0}#log{height:64px;flex:none}.pill{max-width:40vw}
   .tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.tabs button{padding:8px 9px;font-size:13px}
   .pane{padding:10px 10px 40px}
+  #capGal{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
   .tb{gap:3px;flex-wrap:nowrap;overflow-x:auto;left:6px;right:6px;max-width:none;scrollbar-width:none}.tb label{padding:2px 6px;font-size:11px;flex:none}
   .camv{top:38px;left:6px;right:6px;flex-direction:row;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.camv button{flex:none;font-size:11px;padding:2px 7px}
   .modes{left:6px;right:6px;bottom:6px;flex-wrap:nowrap;overflow-x:auto;max-width:none;scrollbar-width:none}.modes button{padding:6px 8px;font-size:12px;flex:none}
@@ -220,11 +230,11 @@ details.sec>div{padding:2px 12px 10px}
       <div class="row"><button class="btn" id="bTests">Chạy toàn bộ kiểm thử</button><button class="btn sec" id="bTestJson" disabled>Tải báo cáo .json</button></div>
       <div class="prog"><i id="tprog"></i></div>
       <div class="score" id="tScore"></div>
-      <div class="row"><label>Lọc</label><select id="tFilter"><option value="">Tất cả</option><option value="A">A · Toán</option><option value="B">B · Khứ hồi file</option><option value="C">C · Cấu trúc file</option><option value="D">D · Độ chính xác bộ giải</option><option value="E">E · Làm sạch / khoá chân</option><option value="F">F · Bộ tên rig</option><option value="G">G · Clip / file đã xuất</option><option value="H">H · Dựng xương / chibi</option><option value="I">I · Gắn da &amp; weight</option><option value="J">J · IK / FK</option><option value="K">K · Định nghĩa · Hình · Remap</option><option value="L">L · IK/FK mở rộng</option><option value="M">M · Ảnh chụp frame</option><option value="N">N · Nâng cao / Auto-Rig</option><option value="!">Chỉ WARN + FAIL</option></select></div>
+      <div class="row"><label>Lọc</label><select id="tFilter"><option value="">Tất cả</option><option value="A">A · Toán</option><option value="B">B · Khứ hồi file</option><option value="C">C · Cấu trúc file</option><option value="D">D · Độ chính xác bộ giải</option><option value="E">E · Làm sạch / khoá chân</option><option value="F">F · Bộ tên rig</option><option value="G">G · Clip / file đã xuất</option><option value="H">H · Dựng xương / chibi</option><option value="I">I · Gắn da &amp; weight</option><option value="J">J · IK / FK</option><option value="K">K · Định nghĩa · Hình · Remap</option><option value="L">L · IK/FK mở rộng</option><option value="M">M · Ảnh chụp frame</option><option value="N">N · Nâng cao / Auto-Rig</option><option value="O">O · Tay hòa thượng</option><option value="P">P · Gắn da / bộ phận</option><option value="X">X · Chụp frame</option><option value="AC">AC · Hồi quy clip Run</option><option value="Q">Q · Kiểm tra Rig 3DLabTools</option><option value="R">R · BVH Export</option><option value="S">S · IK/FK mở rộng</option><option value="T">T · Mocap video</option><option value="U">U · Viewport</option><option value="V">V · Rig trên viewport</option><option value="W">W · Import GLB/FBX</option><option value="Y">Y · Mobile panels</option><option value="Z">Z · Kiểu tay</option><option value="AA">AA · Sửa lỗi Auto-Rig Gen AI</option><option value="AB">AB · Sửa lỗi hòa thượng</option><option value="AD">AD · Auto Gen IK/FK</option><option value="AE">AE · Công thức chibi</option><option value="AF">AF · Rig Controls</option><option value="AG">AG · Skeleton</option><option value="AH">AH · IK/FK mở rộng tiếp</option><option value="AI">AI · Skeleton Auto Gen AI</option><option value="!">Chỉ WARN + FAIL</option></select></div>
       <table id="tTable"></table>
           <h3>Chụp frame · kiểm thử hình ảnh</h3>
       <div class="row"><label>Góc chụp</label><select id="capView"><option value="">Như viewport</option><option value="front">Trước</option><option value="left">Bên</option><option value="top">Trên</option><option value="back">Sau</option></select><label>Số frame</label><input type="number" id="capN" value="12" min="2" max="64" style="max-width:70px"></div>
-      <div class="btns"><button class="btn sec" id="bCapOne">📷 Chụp frame hiện tại</button><button class="btn sec" id="bCapSheet">Bảng frame (contact sheet)</button><button class="btn" id="bCapTest">Kiểm thử hình: GLB / FBX / BVH vs gốc</button></div>
+      <div class="btns"><button class="btn sec" id="bCapOne">📷 Chụp frame hiện tại</button><button class="btn sec" id="bCapSheet">Bảng frame (contact sheet)</button><button class="btn" id="bCapTest">Kiểm thử hình: GLB / FBX / BVH vs gốc</button><button class="btn sec" id="bCapClear">🗑 Xoá hết ảnh</button></div>
       <div class="gallery" id="capGal"></div>
 </div>
     <div class="pane" id="p-bone">

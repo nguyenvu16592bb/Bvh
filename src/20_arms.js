@@ -189,7 +189,7 @@ const ARMS = (() => {
     rows.push(row('O', 'IK giữ nguyên quỹ đạo cổ tay của mọi clip sau khi dời khuỷu', we < 2e-3 ? 'PASS' : we < 1e-2 ? 'WARN' : 'FAIL', (we * 1000).toFixed(2) + ' mm', sc.anims.length + ' clip'));
     let me = 0, wsum = 0, nan = 0; sc.meshes.forEach((m, i) => { const P = RIG.restPN(sc, m).P; for (let v = 0; v < P.length; v++) { if (!Number.isFinite(P[v])) nan++; me = Math.max(me, Math.abs(P[v] - restMesh0[i][v])); } for (let v = 0; v < m.wgt.length / 4; v++) { const t = m.wgt[v * 4] + m.wgt[v * 4 + 1] + m.wgt[v * 4 + 2] + m.wgt[v * 4 + 3]; wsum = Math.max(wsum, Math.abs(t - 1)); } });
     rows.push(row('O', 'Gắn lại da vùng tay: mesh lúc nghỉ không xê dịch, weight đủ 1, không NaN', me < 1e-4 && wsum < 1e-3 && !nan ? 'PASS' : 'FAIL', (me * 1000).toFixed(3) + ' mm', `lệch tổng weight ${wsum.toExponential(1)}`));
-    for (const a of sc.anims) fixAnim(sc, a); const ms = sc.anims.map(a => measure(sc, a)); const s1 = score(ms);
+    for (const a of sc.anims) fixAnim(sc, a); if (typeof MONKFIX !== 'undefined' && MONKFIX.isMonk(sc).ok) MONKFIX.applyFix(sc); const ms = sc.anims.map(a => measure(sc, a)); const s1 = score(ms);
     grade(ms, rows, row, 'O', 'Hòa thượng đã sửa · ');
     rows.push(row('O', 'Điểm tay theo ngưỡng rigclaude: gốc → đã sửa', s1.score >= s0.score + 25 && s1.fail < s0.fail ? 'PASS' : 'FAIL', `${s0.score} → ${s1.score}`, `FAIL ${s0.fail} → ${s1.fail}, WARN ${s0.warn} → ${s1.warn}`));
     // khứ hồi GLB của bản đã sửa

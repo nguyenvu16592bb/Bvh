@@ -3,25 +3,43 @@
    • Chụp frame hiện tại (PNG), bảng frame (contact sheet) N ô có nhãn frame/giây, chụp góc trước/bên/trên.
    • Kiểm thử hình: xuất GLB + FBX + BVH trong bộ nhớ → đọc lại → dựng cùng vị trí, cùng camera →
      so mặt nạ bóng (silhouette IoU) của mesh gốc vs mesh đọc lại ở nhiều frame, và độ lệch khớp chiếu lên màn hình (px) cho BVH;
-     ảnh so sánh: đỏ = chỉ gốc, xanh = chỉ bản xuất, trắng = trùng.
+     ảnh so sánh: đỏ = chỉ gốc, xanh = chỉ bản xuất, xám sáng = trùng.
+   • Sửa Đội H (v7): frame() căn khung (fit) mặc định như sheet() — trước đây ảnh chụp
+     đơn giữ nguyên camera của viewport (fit theo tư thế nghỉ tay dang → nhân vật chỉ
+     ~63% chiều cao, trong khi bảng frame fit lại từng lần → ~77%), nên 2 nút chụp
+     cùng tính năng cho khung hình khác nhau; chụp ở đúng devicePixelRatio (tới 3×)
+     thay vì kẹp 2×; màu "trùng" trong ảnh so sánh hạ từ 235 xuống 185 để không
+     còn là khối trắng chói trên nền tối.
    =================================================================================== */
 const CAP = (() => {
-  const shots = [];   // ảnh đã chụp {label, url, k, kind}
+  const shots = [];   // ảnh đã chụp {id, label, url, k, kind}
+  let shotSeq = 0;
+  /* nhãn chuẩn cho 1 ảnh chụp: tên clip + số frame + giây (đủ để đối chiếu lại) */
+  function shotLabel(name, k, fps) { return fps ? `${name} · frame ${k} · ${(k / fps).toFixed(2)}s` : `${name} · frame ${k}`; }
+  /* độ phân giải chụp: đúng devicePixelRatio của máy (tới 3×), không kẹp 2× như khung xem */
+  const capDpr = () => Math.min(window.devicePixelRatio || 1, 3);
   function withCam(fn, o = {}) { const c = { ...VIEW.cam, tgt: VIEW.cam.tgt.slice() }; try { if (o.cam) Object.assign(VIEW.cam, o.cam, { tgt: o.cam.tgt.slice() }); else { if (o.view) VIEW.setView(o.view); if (o.frame) VIEW.frameAll(o.frame); } return fn(); } finally { Object.assign(VIEW.cam, c); } }
-  /* chụp frame k của item (anim) — trả về dataURL */
-  function frame(it, anim, k, o = {}) { return withCam(() => { if (anim) VIEW.pose(it, anim, k); return VIEW.drawWith({ only: o.only || null, grid: o.grid, overlays: o.overlays ?? false, url: true }); }, { view: o.view, frame: o.fit ? it : null }); }
+  /* chụp frame k của item (anim) — trả về dataURL.
+     Mặc định căn khung (fit) vào nhân vật ở ĐÚNG frame k rồi mới chụp: đặt tư thế
+     trước, frameAll sau (frameAll đo bbox của tư thế hiện tại), nên ảnh chụp đơn
+     luôn cùng khung hình với bảng frame — không còn phụ thuộc camera viewport
+     đang zoom/pan dở dang. Truyền fit:false để giữ nguyên camera viewport. */
+  function frame(it, anim, k, o = {}) { if (anim) VIEW.pose(it, anim, k); return withCam(() => VIEW.drawWith({ only: o.only || null, grid: o.grid, overlays: o.overlays ?? false, url: true, dpr: o.dpr ?? capDpr() }), { view: o.view, frame: o.fit === false ? null : it }); }
   /* mặt nạ bóng (giảm mẫu) */
   function mask(it, W, step = 3) { const r = VIEW.drawWith({ only: [it], flat: true, grid: false, skeleton: false, overlays: false, read: true }); const w = Math.floor(r.w / step), h = Math.floor(r.h / step), m = new Uint8Array(w * h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = ((y * step) * r.w + x * step) * 4; m[y * w + x] = r.px[i] > 127 ? 1 : 0; } return { w, h, m }; }
   function iou(a, b) { let I = 0, U = 0; for (let i = 0; i < a.m.length; i++) { const x = a.m[i], y = b.m[i]; if (x & y) I++; if (x | y) U++; } return U ? I / U : 1; }
   function diffImage(a, b, scale = 1) { const c = document.createElement('canvas'); c.width = a.w; c.height = a.h; const g = c.getContext('2d'), im = g.createImageData(a.w, a.h);
-    for (let i = 0; i < a.m.length; i++) { const x = a.m[i], y = b.m[i]; const col = x && y ? [235, 235, 235] : x ? [255, 70, 70] : y ? [60, 230, 110] : [16, 18, 24]; const row = a.h - 1 - Math.floor(i / a.w), o = (row * a.w + (i % a.w)) * 4; im.data.set([...col, 255], o); }
+    for (let i = 0; i < a.m.length; i++) { const x = a.m[i], y = b.m[i]; const col = x && y ? [185, 185, 185] : x ? [255, 70, 70] : y ? [60, 230, 110] : [16, 18, 24]; const row = a.h - 1 - Math.floor(i / a.w), o = (row * a.w + (i % a.w)) * 4; im.data.set([...col, 255], o); }
     g.putImageData(im, 0, 0); return c.toDataURL('image/png'); }
   /* bảng frame */
   function sheet(it, anim, frames, o = {}) { const cols = o.cols || 4, cw = o.cw || 240; const cv = VIEW.canvas; const ch = Math.round(cw * cv.height / cv.width); const rows = Math.ceil(frames.length / cols);
     const c = document.createElement('canvas'); c.width = cols * cw; c.height = rows * (ch + 18) + 24; const g = c.getContext('2d'); g.fillStyle = '#12151c'; g.fillRect(0, 0, c.width, c.height);
     g.fillStyle = '#cfd6e2'; g.font = '13px sans-serif'; g.fillText(o.title || `${it.sc.name} · ${anim ? anim.name : 'nghỉ'} · ${frames.length} frame`, 8, 16);
-    const imgs = []; withCam(() => { for (const k of frames) { if (anim) VIEW.pose(it, anim, k); VIEW.drawWith({ grid: o.grid ?? true, overlays: false }); imgs.push(k); const i = imgs.length - 1, x = (i % cols) * cw, y = 24 + Math.floor(i / cols) * (ch + 18);
+    /* căn khung theo frame giữa (tư thế đại diện) trước khi vẽ các ô, để mọi ô
+       trong bảng cùng một khung hình và khớp với ảnh chụp đơn */
+    if (anim && o.fit !== false) VIEW.pose(it, anim, frames[Math.floor(frames.length / 2)]);
+    const imgs = []; withCam(() => { for (const k of frames) { if (anim) VIEW.pose(it, anim, k); VIEW.drawWith({ grid: o.grid ?? true, overlays: false, dpr: o.dpr ?? capDpr() }); imgs.push(k); const i = imgs.length - 1, x = (i % cols) * cw, y = 24 + Math.floor(i / cols) * (ch + 18);
         g.drawImage(cv, 0, 0, cv.width, cv.height, x, y, cw, ch); g.fillStyle = '#9fb3c8'; g.fillText(`#${k}${anim ? ' · ' + (k / anim.fps).toFixed(2) + ' s' : ''}`, x + 6, y + ch + 14); } }, { view: o.view, frame: o.fit === false ? null : it });
     return c.toDataURL('image/png'); }
   /* kiểm thử hình: xuất → đọc lại → so khớp bóng + điểm khớp */
@@ -52,5 +70,5 @@ const CAP = (() => {
     } finally { for (const t of temp) VIEW.remove(t); }
     return { rows, imgs }; }
   const dl = (url, name) => { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
-  return { shots, frame, mask, iou, diffImage, sheet, visualTest, dl, withCam };
+  return { shots, frame, mask, iou, diffImage, sheet, visualTest, dl, withCam, shotLabel, capDpr, nextShotId: () => ++shotSeq };
 })();

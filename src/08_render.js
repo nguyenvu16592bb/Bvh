@@ -112,8 +112,10 @@ const VIEW = (() => {
     const t = M.dot(M.sub(p0, r.o), n) / den; return M.add(r.o, M.scl(r.d, t)); }
   const viewDir = () => M.norm(M.sub(cam.tgt, eyeOf()));
   function setView(v) { const V = { front: [0, 0.05], back: [Math.PI, 0.05], left: [Math.PI / 2, 0.05], right: [-Math.PI / 2, 0.05], top: [0, 1.5], bottom: [0, -1.5], persp: [0.6, 0.25] }[v]; if (!V) return; cam.yaw = V[0]; cam.pitch = V[1]; }
-  function draw() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2), w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+  function draw(dprMax) {
+    /* Đội H (v7): dprMax cho phép ảnh chụp render ở đúng devicePixelRatio của
+       điện thoại (tới 3×) thay vì bị kẹp ở 2× như khung xem trực tiếp. */
+    const dpr = Math.min(window.devicePixelRatio || 1, dprMax || 2), w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     gl.viewport(0, 0, w, h); if (opts.flat) gl.clearColor(0, 0, 0, 1); else gl.clearColor(0.105, 0.115, 0.135, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
     const VP = Float32Array.from(camMat());
@@ -181,7 +183,7 @@ const VIEW = (() => {
   /* vẽ riêng 1 nhóm item (ẩn phần còn lại, tuỳ chọn tô phẳng / bỏ lưới, khung xương, lớp phủ) rồi trả lại trạng thái */
   function drawWith(o = {}) { const vis = items.map(it => it.visible), sv = { ...opts }, ov = { lines: overlay.lines, points: overlay.points, handles: overlay.handles, big: overlay.big, depthLines: overlay.depthLines };
     try { if (o.only) items.forEach(it => { it.visible = o.only.includes(it); }); if (o.flat) { opts.flat = true; opts.xray = false; opts.heat = false; } if (o.grid === false) opts.grid = false; if (o.skeleton === false) opts.skeleton = false; if (o.wire === false) opts.wire = false;
-      if (o.overlays === false) { overlay.lines = []; overlay.points = []; overlay.handles = []; overlay.big = []; overlay.depthLines = []; } draw();
+      if (o.overlays === false) { overlay.lines = []; overlay.points = []; overlay.handles = []; overlay.big = []; overlay.depthLines = []; } draw(o.dpr);
       if (o.read) { const w = cv.width, h = cv.height, px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); return { w, h, px }; }
       if (o.url) return cv.toDataURL('image/png'); return null; }
     finally { items.forEach((it, i) => { it.visible = vis[i]; }); Object.assign(opts, sv); opts.flat = sv.flat || false; Object.assign(overlay, ov); } }

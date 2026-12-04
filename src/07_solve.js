@@ -260,8 +260,9 @@ const SOLVE = (() => {
     let bl = 0; for (const j of sc.joints) { const p = sc.nodes[j].parent; if (p == null || !sc.joints.includes(p)) continue; const L0 = M.dist(pr.p0[j], pr.p0[p]);
       for (let k = 0; k < n; k += Math.max(1, Math.floor(n / 20))) bl = Math.max(bl, Math.abs(M.dist(pos(k, j), pos(k, p)) - L0) / (L0 + 1e-6)); }
     out.push(['Xương co giãn (độ dài thay đổi tối đa)', (bl * 100).toFixed(3) + '%', bl < 0.001 ? 'PASS' : 'FAIL', 'FK chuẩn phải giữ nguyên']);
-    // tốc độ góc lớn nhất
-    let av = 0, avj = ''; for (const [j, tr] of anim.tracks) for (let k = 1; k < n; k++) { const a = M.qangle(Array.from(tr.r.subarray(k * 4, k * 4 + 4)), Array.from(tr.r.subarray(k * 4 - 4, k * 4))) * M.R2D * anim.fps; if (a > av) { av = a; avj = sc.nodes[j].name; } }
+    // tốc độ góc lớn nhất — bỏ qua track lạ (key không phải node của rig này,
+    // vd. clip của rig khác còn sót lại): tránh TypeError "reading 'name'"
+    let av = 0, avj = ''; for (const [j, tr] of anim.tracks) { if (!sc.nodes[j] || !tr.r) continue; for (let k = 1; k < n; k++) { const a = M.qangle(Array.from(tr.r.subarray(k * 4, k * 4 + 4)), Array.from(tr.r.subarray(k * 4 - 4, k * 4))) * M.R2D * anim.fps; if (a > av) { av = a; avj = sc.nodes[j].name; } } }
     out.push(['Tốc độ xoay lớn nhất (°/s)', Math.round(av) + ' (' + avj + ')', av < 1200 ? 'PASS' : av < 2500 ? 'WARN' : 'FAIL', '> 1200°/s thường là lỗi bám']);
     // nối vòng lặp
     const seam = Math.max(...Array.from(anim.tracks.values()).map(tr => M.qangle(Array.from(tr.r.subarray(0, 4)), Array.from(tr.r.subarray((n - 1) * 4, n * 4))) * M.R2D));
