@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    56_skelai.js — Đội R, v7: AUTO GEN SKELETON AI (module SKELAI)
    Nút "Auto Gen Skeleton AI": AI phân tích mesh rồi tự tạo xương, 1 lần bấm.

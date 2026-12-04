@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    74_weapons.js — HỆ THỐNG NHÂN VẬT CẦM VŨ KHÍ (Đội V, v8): rig + animation vũ khí
    khớp nhân vật. Module WEAPONS — logic thuần (không chạm DOM).

@@ -1,3 +1,4 @@
+"use strict";
 /* 59_ui_import2.js — Đội A (v8): giao diện tab "File chưa rig" (.glb chưa rig)
    Mẫu theo 37_ui_import.js / 57_ui_skelai.js: IIFE chạy sau 12_ui.js, dùng
    A = window.BVHAPP, tạo tab + pane bằng JS, không sửa 00_shell.html.

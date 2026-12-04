@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    80_rigify.js — RIGIFY (Đội RIGIFY, v8): meta-rig kiểu Blender Rigify + công thức
    rig mới nhất + tầng điều khiển ngón tay/chân, xây TRÊN API đã có, không viết lại:

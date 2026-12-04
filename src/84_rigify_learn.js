@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    84_rigify_learn.js — HỌC RIG ANYTHING WITH RIGIFY (Đội BVH + HỌC RIGIFY, v8)
    API cho tab "🎓 Học Rigify": dàn ý 7 mục (2–8) theo mục lục khóa CGDive — CHỈ

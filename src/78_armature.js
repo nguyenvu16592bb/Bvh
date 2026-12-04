@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    78_armature.js — Đội ARMATURE (team 28), v8: ARMATURE CHI TIẾT + TÍNH NĂNG XƯƠNG
    Xây TRÊN API đã có, không viết lại:

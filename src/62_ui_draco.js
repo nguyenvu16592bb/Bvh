@@ -1,3 +1,4 @@
+"use strict";
 /* 62_ui_draco.js — Đội B (v8): giao diện tab “Draco” (nhập file GLB nén Draco)
    Mẫu theo 37_ui_import.js: IIFE chạy sau 12_ui.js, dùng A = window.BVHAPP,
    tạo tab + pane bằng JS, không sửa 00_shell.html.

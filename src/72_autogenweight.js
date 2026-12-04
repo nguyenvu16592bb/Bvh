@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    72_autogenweight.js — Đội S, v8: AUTO GEN WEIGHT (module AUTOGENWEIGHT)
    Nút "✨ Auto Gen Weight" trong tab 7 · Da & weight: tự tạo weight da cho nhân vật

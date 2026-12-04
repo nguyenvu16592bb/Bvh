@@ -1,3 +1,4 @@
+"use strict";
 /* 69_ui_topbar.js — Đội P (v8): nút "📂 Import" trên thanh trên cùng (topbar)
    Mẫu theo 57_ui_skelai.js: IIFE chạy sau các module UI đã nạp, chèn nút bằng
    JS, KHÔNG sửa 00_shell.html (đội L đang sửa CSS tab bar trong đó).

@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    68_ui_autogenmesh.js — giao diện "🧩 Auto Gen Mesh" (Đội K, v8)
    IIFE, tạo tab + pane bằng JS, không sửa shell (mẫu 57_ui_skelai.js).

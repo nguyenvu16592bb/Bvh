@@ -1,3 +1,4 @@
+"use strict";
 /* 83_ui_bvhexport.js — giao diện tab "📄 BVH Mixamo/Tripo" (Đội BVH + HỌC RIGIFY, v8)
    IIFE, tạo tab + pane bằng JS, không sửa shell (mẫu 25_ui_bvhexport.js).
    Mọi xuất đều qua BVHEXPORT2 (82) → BVHEXPORT (24) + A.dl; không đụng tab "Xuất BVH" cũ.

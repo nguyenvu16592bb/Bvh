@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    81_ui_rigify.js — giao diện tab "🧩 Rigify" (Đội RIGIFY, v8)
    IIFE, tạo tab + pane bằng JS, không sửa shell (mẫu 79_ui_armature.js).

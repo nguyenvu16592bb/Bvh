@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    65_snapshot.js — Đội D (v8): ẢNH THAM CHIẾU + SNAPSHOT TRẠNG THÁI RIG
    Ghi chú về tên gọi: user gõ "snaptshot" không rõ nghĩa chính xác. Đội làm CẢ 2

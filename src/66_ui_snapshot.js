@@ -1,3 +1,4 @@
+"use strict";
 /* 66_ui_snapshot.js — Đội D (v8): giao diện tab "Snapshot"
    Mẫu theo 37_ui_import.js: IIFE chạy sau 12_ui.js, dùng A = window.BVHAPP,
    tự tạo tab + pane bằng JS, không sửa 00_shell.html.

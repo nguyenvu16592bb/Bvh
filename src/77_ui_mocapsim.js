@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    77_ui_mocapsim.js — giao diện tab "🎭 Mô phỏng mocap" (Đội MÔ PHỎNG MOCAP, v8)
    IIFE, tạo tab + pane bằng JS, không sửa shell (mẫu 75_ui_weapons.js).

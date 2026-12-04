@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    82_bvhexport.js — BVH RIÊNG THEO ĐÍCH: MIXAMO / TRIPO (Đội BVH + HỌC RIGIFY, v8)
    Tab "📄 BVH Mixamo/Tripo" — lớp đích + cài đặt + hàng loạt + lịch sử + kiểm lại,

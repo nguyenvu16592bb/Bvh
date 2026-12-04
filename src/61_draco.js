@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    61_draco.js — Đội B (v8): NHẬP FILE GLB NÉN DRACO (KHR_draco_mesh_compression)
    + phát hiện Meshopt (EXT_meshopt_decoder — chỉ phát hiện, KHÔNG giải mã).

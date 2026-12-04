@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    58_import2.js — Đội A (v8): NHẬP FILE CHƯA RIG / KHÔNG ANIMATION (.glb)
    • Nhận scene đã parse (mesh nhưng 0 xương, 0 clip) — file tĩnh chưa rig.

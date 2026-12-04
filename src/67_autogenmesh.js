@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    67_autogenmesh.js — "AUTO GEN MESH": LÀM LẠI MESH SAU TEST (Đội K, v8)
    Tính năng MỚI HOÀN TOÀN — trong src/ KHÔNG có sẵn code remesh/decimate/retopo nào.

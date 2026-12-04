@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    73_legclipfix.js — Đội U (vòng v8): đo trục chân theo frame trong clip + sửa tận gốc
    lỗi chân trong clip Walk (repo Bvh, KHÔNG đẩy GitHub).

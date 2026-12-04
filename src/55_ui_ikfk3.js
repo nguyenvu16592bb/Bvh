@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    55_ui_ikfk3.js — giao diện tab 8 · IK / FK mở rộng tiếp (Đội Q, v7)
    IIFE, append khối điều khiển mới vào #p-pose lúc khởi tạo (KHÔNG sửa shell).

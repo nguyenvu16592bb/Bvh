@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    57_ui_skelai.js — giao diện "🤖 Auto Gen Skeleton AI" (Đội R, v7)
    IIFE, tạo tab + pane bằng JS, không sửa shell (mẫu 53_ui_skel2.js).

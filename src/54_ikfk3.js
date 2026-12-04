@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    54_ikfk3.js — IK / FK MỞ RỘNG TIẾP (Đội Q, v7): IK toàn thân · co giãn · snap ·
    tay nắm xoay được · nhiều chuỗi cùng lúc · IK mềm · blend keyframe · ghim IK ·

@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    76_mocapsim.js — Đội MÔ PHỎNG MOCAP (vòng v8, repo Bvh)
    Mô phỏng lại động tác từ 1 file FBX nguồn lên nhân vật đích đang nhập trong trang.

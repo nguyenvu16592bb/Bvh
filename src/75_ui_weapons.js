@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    75_ui_weapons.js — giao diện "⚔️ Vũ khí" (Đội V, v8)
    IIFE, tạo tab + pane bằng JS, không sửa shell (mẫu 57_ui_skelai.js).

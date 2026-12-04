@@ -1,3 +1,4 @@
+"use strict";
 /* 85_ui_rigify_learn.js — giao diện tab "🎓 Học Rigify" (Đội BVH + HỌC RIGIFY, v8)
    IIFE, tạo tab + pane bằng JS, không sửa shell (mẫu 77_ui_mocapsim.js).
    Mọi mục 2–8 đều là CÔNG CỤ CHẠY ĐƯỢC thật trên nhân vật của user đang nhập

@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    79_ui_armature.js — giao diện tab "🦴 Armature" (Đội ARMATURE, v8)
    IIFE, tạo tab + pane bằng JS, không sửa shell (mẫu 77_ui_mocapsim.js).

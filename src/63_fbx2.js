@@ -1,3 +1,4 @@
+"use strict";
 /* ===================================================================================
    63_fbx2.js — Đội C (v8): FBX NÂNG CAO — parser FBX ASCII + phân loại tổ hợp + độ bền import
    • (a) PARSER FBX ASCII: đọc file .fbx dạng văn bản thành đúng cấu trúc {version, top}
