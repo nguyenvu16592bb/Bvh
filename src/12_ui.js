@@ -163,12 +163,23 @@
 
   // ---- kiểm thử
   $('bTests').onclick = async () => { $('bTests').disabled = true; status('Đang chạy kiểm thử…');
-    try { const rows = await TESTS.runAll(p => { $('tprog').style.width = (p * 100) + '%'; }); S.testRows = rows.concat(S.testRows.filter(r => r.group === 'G' && !r.name.startsWith('Clip mẫu'))); renderTests();
+    // V10 (G): chạy lại KHÔNG giữ hàng G cũ. Bộ lọc cũ giữ mọi hàng G có tên
+    // không bắt đầu bằng 'Clip mẫu', nhưng hàng G của suite bắt đầu bằng
+    // 'Clip "walk"...' nên 49 hàng lượt trước bị giữ lại (1140 → 1189 hàng).
+    // Hàng G của lần xuất trước (bAll) cũng là số đo của rig/file cũ nên bỏ
+    // cùng — muốn có lại thì bấm Xuất lại (bAll) sau khi chạy test.
+    try { const rows = await TESTS.runAll(p => { $('tprog').style.width = (p * 100) + '%'; }); S.testRows = rows; renderTests();
       const f = rows.filter(r => r.status === 'FAIL').length; log(`Kiểm thử: ${rows.length} mục, ${f} FAIL`); status(`Kiểm thử xong: ${f} FAIL`); $('bTestJson').disabled = false; }
     catch (e) { log('Kiểm thử lỗi:', e.message, e.stack); } finally { $('bTests').disabled = false; } };
   $('tFilter').onchange = renderTests;
   $('bTestJson').onclick = () => dl(JSON.stringify({ date: new Date().toISOString(), ua: navigator.userAgent, rows: S.testRows }, null, 1), 'bvh_html_test_report.json', 'application/json');
-  function renderTests() { const f = $('tFilter').value; const rows = S.testRows.filter(r => !f || (f === '!' ? ['WARN', 'FAIL'].includes(r.status) : r.group === f));
+  // V10 (E): nhãn tên nhân vật đang kiểm ở pane mục 5 — cập nhật sau mỗi lần
+  // đổi target (hook onTarget) và sau mỗi lần render bảng test.
+  function updateTestTargetLabel() { const el = $('tTarget'); if (!el) return;
+    const t = S.target;
+    el.textContent = t ? `Đang kiểm: ${t.name || '?'} · ${t.joints ? t.joints.length : 0} xương · ${(S.clips || []).length} clip` : 'Đang kiểm: chưa có rig đích'; }
+  S.onTarget.push(() => updateTestTargetLabel());
+  function renderTests() { updateTestTargetLabel(); const f = $('tFilter').value; const rows = S.testRows.filter(r => !f || (f === '!' ? ['WARN', 'FAIL'].includes(r.status) : r.group === f));
     const c = s => S.testRows.filter(r => r.status === s).length; const scored = S.testRows.filter(r => r.status !== 'INFO');
     const score = scored.length ? Math.round(100 * scored.reduce((s, r) => s + (r.status === 'PASS' ? 1 : r.status === 'WARN' ? 0.5 : 0), 0) / scored.length) : 0;
     $('tScore').innerHTML = `<div>Điểm<b>${score}</b></div><div>PASS<b style="color:var(--pass)">${c('PASS')}</b></div><div>WARN<b style="color:var(--warn)">${c('WARN')}</b></div><div>FAIL<b style="color:var(--fail)">${c('FAIL')}</b></div><div>Tổng<b>${S.testRows.length}</b></div>`;

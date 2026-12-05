@@ -179,14 +179,17 @@ const IMPORT = (() => {
     // cài làm rig đích qua đúng luồng hiện có — sau điểm này Hủy không còn tác dụng
     const a0 = A();
     if (a0 && typeof a0.setTarget === 'function') {
-      await a0.setTarget(sc);
+      // V10 (D): skipAutoSolve — setTarget mặc định giải lại take demo cũ
+      // (S.take từ lúc mở trang) và ghi đè S.anim; importFile tự playClip
+      // clip đầu ngay sau đó nên không cần giải lại ở đây.
+      await a0.setTarget(sc, { skipAutoSolve: true });
       // clip nhúng thành clip dùng được ngay (mocap / retarget / xuất), như loadMonk
       const S = a0.S;
       if (S && sc.anims.length) {
         S.clips = sc.anims.map(a2 => ({ ...a2, name: a2.name }));
         if (typeof a0.renderClips === 'function') a0.renderClips();
         if (opts.playFirstClip !== false && typeof a0.playClip === 'function') a0.playClip(S.clips[0].name);
-      }
+      } else if (S) { S.anim = null; S.activeClip = -1; }   // V10 (D): rig không clip → S.anim phải null, không để sót take demo cũ
     } else { throw new Error('Trang chưa sẵn sàng (thiếu setTarget) — tải lại trang rồi nhập lại.'); }
     report(4, 1);
     const out = { ...summary, warns, rigtest, rigtestNote, tree: treeRows(sc), combo };

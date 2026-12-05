@@ -272,7 +272,8 @@ const IMPORT2 = (() => {
      planJoints → preview → commit (SKELAI 56, đã gắn da + chạy RIGCHECK trong
      commit) rồi cài rig mới làm rig đích qua A.setTarget. Sau bước này toàn bộ
      pipeline dùng được như nhân vật mẫu: mocap, retarget, xuất BVH/GLB/FBX,
-     bộ test rig (rig mới có xương + da + clip rỗng, S.clips = []).
+     bộ test rig (rig mới có xương + da + clip rỗng, S.clips = [] và S.anim = null
+     — V10: setTarget có skipAutoSolve nên không giải lại take demo cũ lên rig mới).
      Hủy chỉ chặn được GIỮA các bước — commit là một khối đồng bộ, Hủy bấm
      giữa lúc commit đang chạy sẽ chỉ có tác dụng sau khi commit xong (không
      cài rig dở), giống ghi chú của IMPORT (36). */
@@ -315,7 +316,9 @@ const IMPORT2 = (() => {
       catch (e) { rigtestNote = 'Chạy bộ test rig lỗi: ' + e.message; }
     } else rigtestNote = 'Chưa có module kiểm tra rig (RIGCHECK).';
     report(3, 1); await yieldUI(); checkAbort(sig);
-    if (a0 && typeof a0.setTarget === 'function') await a0.setTarget(res.sc);
+    // V10 (D): skipAutoSolve + S.anim = null tường minh — rig mới chưa có clip,
+    // không để solveNow() giải take demo cũ ("Mocap" 61f) lên rig mới rồi gán S.anim.
+    if (a0 && typeof a0.setTarget === 'function') { await a0.setTarget(res.sc, { skipAutoSolve: true }); if (a0.S) { a0.S.anim = null; a0.S.activeClip = -1; } }
     else return { ok: false, missing: ['trang chưa sẵn sàng (thiếu setTarget) — rig mới đã tạo xong nhưng chưa cài làm rig đích'], joints: res.joints };
     report(4, 1);
     const warnings = [];
@@ -474,7 +477,7 @@ const IMPORT2 = (() => {
       t('exception', 'File chưa rig · runTests chạy trọn vẹn', false, e.message, (e.stack || '').split('\n').slice(1, 2).join(' '));
     } finally {
       // trả lại rig đích trước khi test (không để scene test nằm lại trên viewport)
-      try { if (targetBefore && a0 && a0.S.target !== targetBefore && typeof a0.setTarget === 'function') await a0.setTarget(targetBefore); }
+      try { if (targetBefore && a0 && a0.S.target !== targetBefore && typeof a0.setTarget === 'function') await a0.setTarget(targetBefore, { skipAutoSolve: true }); }
       catch (e) { log('AJ: khôi phục rig đích lỗi:', e.message); }
     }
     const pass = checks.filter(c => c.st === 'PASS').length;

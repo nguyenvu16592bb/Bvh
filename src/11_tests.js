@@ -550,7 +550,9 @@ const TESTS = (() => {
      cũ áp track theo chỉ số node rig cũ lên rig mới (nhân vật gập/bẹp, cao 2,00 → 1,17 m,
      chân lơ lửng +0,50 m) + quality() đọc sc.nodes[j].name của track lạ → TypeError
      "Cannot read properties of undefined (reading 'name')" ở bv.onclick. */
-  async function runClipSwitch(rows) {
+  // V10: targetBefore = rig đích lúc runAll bắt đầu (truyền từ runAll); AC chỉ
+  // đổi tạm sang rig tổng hợp rồi trả lại đúng rig này, không loadMonk.
+  async function runClipSwitch(rows, targetBefore) {
     const A = window.BVHAPP;
     if (!A || !A.S || !A.S.target || !window.MONK_GLB_B64) { rows.push(row('AC', 'Đổi clip: cần nhân vật chuẩn (MONK_GLB_B64)', 'INFO', 'chưa có rig đích')); return; }
     let sc = A.S.target, rest = SK.height(sc);
@@ -559,12 +561,14 @@ const TESTS = (() => {
       for (const m of sc.meshes) { const P = SK.skinPositions(sc, m, W); for (let i = 1; i < P.length; i += 3) { lo = Math.min(lo, P[i]); hi = Math.max(hi, P[i]); } }
       return { h: hi - lo, lo, nan }; };
     const framesOf = a => [0, Math.floor(a.n / 2), a.n - 1];
-    // AC1 · mọi clip GLB ở frame 0 / giữa / cuối giữ đúng tỉ lệ (cao ±5%, đáy ±5 cm)
+    // AC1 · mọi clip của rig đích ở frame 0 / giữa / cuối giữ đúng tỉ lệ (cao ±5%, đáy ±5 cm)
+    // V10: tên hàng ghi đúng clip của rig đích đang đo (trước đây hard-code tên 4 clip hòa thượng)
+    const acClipNames = A.S.clips.map(c => c.name).join(', ');
     let worstH = 0, worstLo = 0, worstNan = 0, worstAt = '';
     for (const c of A.S.clips) for (const k of framesOf(c)) { const b = box(c, k);
       worstH = Math.max(worstH, Math.abs(b.h - rest.h) / rest.h); worstLo = Math.max(worstLo, Math.abs(b.lo - rest.lo)); worstNan = Math.max(worstNan, b.nan);
       if (Math.abs(b.h - rest.h) / rest.h > 0.05 || Math.abs(b.lo - rest.lo) > 0.05) worstAt = `${c.name}@f${k}`; }
-    rows.push(row('AC', 'Mọi clip GLB (Idle/Run/Walk/ToanPhongCuoc) ở frame 0/giữa/cuối giữ đúng tỉ lệ', !worstAt && !worstNan ? 'PASS' : 'FAIL',
+    rows.push(row('AC', 'Mọi clip của rig đích (' + acClipNames + ') ở frame 0/giữa/cuối giữ đúng tỉ lệ', !worstAt && !worstNan ? 'PASS' : 'FAIL',
       `cao lệch tối đa ${(worstH * 100).toFixed(1)}% · đáy lệch tối đa ${(worstLo * 1000).toFixed(0)} mm · NaN ${worstNan}`, worstAt || `chuẩn cao ${rest.h.toFixed(3)} m, đáy ${rest.lo.toFixed(3)} m`));
     // AC2 · bấm nút ▶ từng clip trong danh sách (đường UI thật → renderQuality) không ném lỗi
     let clickErr = '';
@@ -588,19 +592,27 @@ const TESTS = (() => {
     const domStale = [...document.querySelectorAll('#clipList .clip input')].map(i => i.value).filter(n => clipsBefore.includes(n));
     rows.push(row('AC', 'Đổi rig đích (sang Mixamo dựng sẵn): danh sách clip dựng lại theo rig mới', !stale.length && !domStale.length ? 'PASS' : 'FAIL',
       `clip trong S.clips: ${A.S.clips.length} · sót clip cũ: ${stale.map(c => c.name).join(', ') || 'không'}`, 'rig mới không có clip sẵn → danh sách trống'));
-    await A.loadMonk('Walk');   // trả lại nhân vật chuẩn + clip của nó
-    sc = A.S.target; rest = SK.height(sc);   // loadMonk parse lại GLB → scene mới, đo lại chuẩn
-    rows.push(row('AC', 'Trả lại nhân vật chuẩn sau khi đổi rig: đủ 4 clip gốc', A.S.clips.length === 4 ? 'PASS' : 'FAIL', A.S.clips.map(c => c.name).join(', ')));
+    // V10: trả lại đúng rig đích lúc vào nhóm (targetBefore), KHÔNG loadMonk về
+    // hòa thượng mẫu — chỉ fallback loadMonk khi không có targetBefore.
+    if (targetBefore) await A.setTarget(targetBefore, { skipAutoSolve: true });
+    else await A.loadMonk('Walk');
+    sc = A.S.target; rest = SK.height(sc);
+    const wantClipsAC = targetBefore ? (targetBefore.anims || []).length : 4;
+    rows.push(row('AC', 'Trả lại rig đích sau khi đổi rig: đủ clip của rig đích', A.S.target === (targetBefore || A.S.target) && A.S.clips.length === wantClipsAC ? 'PASS' : 'FAIL',
+      A.S.clips.map(c => c.name).join(', ') + (targetBefore ? ' · rig đích: ' + (targetBefore.name || '?') : '')));
     // AC5 · clip Mocap đã giải (take kiểu video) giữ đúng tỉ lệ ở nhiều frame, rồi đổi về Walk
     const raw0 = A.S.raw, kind0 = A.S.srcKind, anim0 = A.S.anim;
     try { const run = A.S.clips.find(c => c.name === 'Run');
+      // V10: rig đích không có clip Run thì không có gì để giải thành take video —
+      // INFO, không FAIL rig chỉ vì thiếu clip (trước sửa AC5 luôn chạy trên hòa thượng có Run).
+      if (!run) throw { _v10info: true, message: 'không có clip Run trên rig đích để giải thành take video' };
       const tk = SOLVE.animToTake(sc, run); await A.setTake(tk, 'video');
       const mo = A.S.anim; let wH = 0, wL = 0, wN = 0, wAt = '';
       for (const k of framesOf(mo)) { const b = box(mo, k); wH = Math.max(wH, Math.abs(b.h - rest.h) / rest.h); wL = Math.max(wL, Math.abs(b.lo - rest.lo)); wN = Math.max(wN, b.nan);
         if (Math.abs(b.h - rest.h) / rest.h > 0.05 || Math.abs(b.lo - rest.lo) > 0.05) wAt = `${mo.name}@f${k}`; }
       rows.push(row('AC', 'Clip Mocap đã giải (take kiểu video) ở frame 0/giữa/cuối giữ đúng tỉ lệ', !wAt && !wN ? 'PASS' : 'FAIL',
         `cao lệch tối đa ${(wH * 100).toFixed(1)}% · đáy lệch tối đa ${(wL * 1000).toFixed(0)} mm · NaN ${wN}`, wAt || `${mo.n} frame`));
-    } catch (e) { rows.push(row('AC', 'Clip Mocap đã giải (take kiểu video) giữ đúng tỉ lệ', 'FAIL', e.message)); }
+    } catch (e) { rows.push(row('AC', 'Clip Mocap đã giải (take kiểu video) giữ đúng tỉ lệ', e && e._v10info ? 'INFO' : 'FAIL', e.message)); }
     finally { if (raw0) await A.setTake(raw0, kind0); else if (anim0) A.playClip(anim0.name); }
     A.playClip('Walk');
   }
@@ -615,12 +627,14 @@ const TESTS = (() => {
      Quy ước: gọi selfCheck/runTests của đội tính năng, không viết lại phép đo;
      hàng nào đội tính năng trả về thì giữ nguyên status (trừ AB: rung tay FAIL
      theo thiết kế → WARN kèm lý do). */
-  async function runQ(rows) {
+  async function runQ(rows, targetBefore) {
     const A = window.BVHAPP, sc = A.S.target;
+    // V10 · guard rig 0 xương: không đo, không crash (SK.height/RIGCHECK trên scene 0 xương)
+    if (!sc || !sc.joints || !sc.joints.length) { rows.push(row('Q', 'Rig 3DLabTools · rig 0 xương: không áp dụng', 'INFO', 'rig đích chưa có xương', 'không đo rig chưa rig')); return; }
     const qs0 = RIGCHECK.qualityState();
     rows.push(row('Q', 'Chất lượng rig trước khi kiểm: CHƯA KIỂM TRA', qs0.state === 'CHƯA KIỂM TRA' ? 'PASS' : 'INFO', qs0.state, qs0.note || ''));
     const tr = RIGCHECK.runRigTests(sc);
-    rows.push(row('Q', 'Rig 3DLabTools · TỔNG (hòa thượng 33 khớp Mixamo)', tr.fail === 0 ? 'PASS' : 'FAIL', `${tr.pass} PASS / ${tr.warn} WARN / ${tr.fail} FAIL · điểm ${tr.score}`, 'loại ' + tr.type + ' · ' + tr.results.length + ' ca'));
+    rows.push(row('Q', 'Rig 3DLabTools · TỔNG (rig đích: ' + (sc.name || '?') + ' · ' + sc.joints.length + ' xương)', tr.fail === 0 ? 'PASS' : 'FAIL', `${tr.pass} PASS / ${tr.warn} WARN / ${tr.fail} FAIL · điểm ${tr.score}`, 'loại ' + tr.type + ' · ' + tr.results.length + ' ca'));
     for (const r of tr.results) rows.push(row('Q', 'Rig 3DLabTools · ' + r.label, r.status, r.value, r.detail));
     const tripo = SK.buildSkeleton('tripo', 1.78, true);
     const cov = RIGCHECK.compareCoverage(sc, tripo);
@@ -638,19 +652,33 @@ const TESTS = (() => {
       void chk;
       const tr2 = RIGCHECK.runRigTests(sc);
       void tr2;
-      const g1 = RIGCHECK.gate('glb');
-      rows.push(row('Q', 'Cổng REVIEW: rig đích có WARN (ngón tay) → chưa xác nhận tay thì chưa cho xuất', g1.ok === false && g1.needsConfirm ? 'PASS' : 'FAIL', `ok=${g1.ok} · cần xác nhận=${g1.needsConfirm} · review=${g1.reviews.length}`, (g1.reviews.map(r => r.checkId).join(', ') || g1.note)));
-      RIGCHECK.confirmReview();
-      const g2 = RIGCHECK.gate('glb');
-      rows.push(row('Q', 'Cổng REVIEW: xác nhận tay xong thì cho xuất', g2.ok === true ? 'PASS' : 'FAIL', `ok=${g2.ok}`, g2.note));
+      // V10: luồng REVIEW chỉ áp dụng khi rigtest chỉ có WARN (không FAIL). Rig có
+      // FAIL thì cổng đang chặn (blocking) — 2 hàng này INFO, không đếm trùng FAIL
+      // đã ghi ở hàng TỔNG Q (vd. m_count trên rig 41 xương). Trên hòa thượng mẫu
+      // (tr.fail === 0) hành vi giữ nguyên như cũ.
+      if (tr.fail > 0) {
+        rows.push(row('Q', 'Cổng REVIEW: rig đích có WARN (ngón tay) → chưa xác nhận tay thì chưa cho xuất', 'INFO', `cổng đang chặn do ${tr.fail} FAIL, không phải REVIEW`, 'luồng REVIEW chỉ áp dụng khi rig chỉ có WARN — xem hàng TỔNG Q'));
+        rows.push(row('Q', 'Cổng REVIEW: xác nhận tay xong thì cho xuất', 'INFO', 'không áp dụng — cổng đang chặn', 'như hàng trên'));
+      } else {
+        const g1 = RIGCHECK.gate('glb');
+        rows.push(row('Q', 'Cổng REVIEW: rig đích có WARN (ngón tay) → chưa xác nhận tay thì chưa cho xuất', g1.ok === false && g1.needsConfirm ? 'PASS' : 'FAIL', `ok=${g1.ok} · cần xác nhận=${g1.needsConfirm} · review=${g1.reviews.length}`, (g1.reviews.map(r => r.checkId).join(', ') || g1.note)));
+        RIGCHECK.confirmReview();
+        const g2 = RIGCHECK.gate('glb');
+        rows.push(row('Q', 'Cổng REVIEW: xác nhận tay xong thì cho xuất', g2.ok === true ? 'PASS' : 'FAIL', `ok=${g2.ok}`, g2.note));
+      }
       const qs1 = RIGCHECK.qualityState();
       rows.push(row('Q', 'Chất lượng rig sau khi kiểm: có trạng thái + số vấn đề', qs1.state !== 'CHƯA KIỂM TRA' && qs1.state !== 'CHƯA CHẠY' ? 'PASS' : 'FAIL', qs1.state, qs1.note || ''));
     } finally { try { RIGCHECK.resetGate(); } catch (e) { /* bỏ qua */ } }
     const mix = SK.buildSkeleton('mixamo', 1.78, true);
-    rows.push(row('Q', 'Đếm khớp: Mixamo dựng sẵn / hòa thượng mẫu / Tripo dựng sẵn', sc.joints.length === 33 ? 'PASS' : 'FAIL', `Mixamo ${mix.joints.length} · hòa thượng ${sc.joints.length} · Tripo ${tripo.joints.length}`, 'SK.CANON ' + SK.CANON.length + ' mục'));
+    // V10: không hard-code 33 xương hòa thượng nữa — hàng này chỉ xác nhận Q đã đo
+    // đúng rig đích đã snapshot lúc bắt đầu suite (targetBefore), số xương ghi ở value.
+    rows.push(row('Q', 'Đếm khớp: Mixamo dựng sẵn / rig đích / Tripo dựng sẵn', sc === (targetBefore || sc) ? 'PASS' : 'FAIL', `Mixamo ${mix.joints.length} · rig đích ${sc.joints.length} · Tripo ${tripo.joints.length}`, 'rig đích: ' + (sc.name || '?') + ' · SK.CANON ' + SK.CANON.length + ' mục'));
   }
-  async function runR(rows) {
+  async function runR(rows, targetBefore) {
     const A = window.BVHAPP, sc = A.S.target;
+    // V10 · guard rig 0 xương / rig không clip: không đo, không crash, không FAIL oan
+    if (!sc || !sc.joints || !sc.joints.length) { rows.push(row('R', 'BVH Export · rig 0 xương: không áp dụng', 'INFO', 'rig đích chưa có xương', 'không đo rig chưa rig')); return; }
+    if (!(A.S.clips || []).length && !(sc.anims || []).length) { rows.push(row('R', 'BVH Export · rig không có clip để xuất batch', 'INFO', '0 clip', 'không xuất batch khi rig không có clip')); return; }
     const walk = (A.S.clips || []).find(c => c.name === 'Walk') || sc.anims[0];
     let worstAll = 0;
     const v = (name, opts, expect) => {
@@ -667,8 +695,11 @@ const TESTS = (() => {
     v('BVH Export · skeleton Unreal', { skeleton: 'unreal' });
     v('BVH Export · skeleton BVH cổ điển', { skeleton: 'bvh' });
     v('BVH Export · skeleton target (tên gốc)', { skeleton: 'target' });
-    v('BVH Export · resample 15 fps', { fps: 15 }, r => r.meta.frames === 20);
-    v('BVH Export · resample 60 fps', { fps: 60 }, r => r.meta.frames === 77);
+    // V10: kỳ vọng số frame tính theo clip đang đo (Walk 39f@30 -> 20f@15fps, 77f@60fps;
+    // clip import 180f@30 -> 91f@15fps, 359f@60fps) thay vì hard-code số của Walk.
+    const resampleFrames = fps => Math.round((walk.n - 1) * fps / walk.fps) + 1;
+    v('BVH Export · resample 15 fps', { fps: 15 }, r => r.meta.frames === resampleFrames(15));
+    v('BVH Export · resample 60 fps', { fps: 60 }, r => r.meta.frames === resampleFrames(60));
     v('BVH Export · thứ tự xoay ZYX', { rotOrder: 'ZYX' });
     v('BVH Export · thứ tự xoay XYZ', { rotOrder: 'XYZ' });
     v('BVH Export · lọc kênh: chỉ xoay', { channelFilter: 'rot' });
@@ -680,10 +711,11 @@ const TESTS = (() => {
     v('BVH Export · tư thế nghỉ = frame đầu', { restPose: 'frame0' });
     v('BVH Export · khoá root XZ (rootMotion off)', { rootMotion: false });
     v('BVH Export · khoá root tại chỗ (full)', { rootMotion: false, rootLock: 'full' });
-    v('BVH Export · cắt 1 chu kỳ lặp', { loopCut: true }, r => r.meta.frames === 19);
+    v('BVH Export · cắt 1 chu kỳ lặp', { loopCut: true }, r => walk.name === 'Walk' ? r.meta.frames === 19 : (r.meta.frames > 0 && r.meta.frames <= walk.n));
     v('BVH Export · bỏ End Site', { noEnd: true });
     const all = BVHEXPORT.exportAll(sc, A.S.clips, {});
-    rows.push(row('R', 'BVH Export · xuất batch 4 clip', all.length === 4 && all.every(r => r.verify.status === 'PASS') ? 'PASS' : 'FAIL', all.map(r => r.clip + ':' + r.verify.status + '/' + r.meta.frames + 'f').join(' · ')));
+    // V10: batch xuất đủ clip của rig đích, không hard-code 4 clip hòa thượng
+    rows.push(row('R', 'BVH Export · xuất batch đủ clip của rig đích (' + (A.S.clips || []).length + ' clip)', all.length === (A.S.clips || []).length && all.length > 0 && all.every(r => r.verify.status === 'PASS') ? 'PASS' : 'FAIL', all.map(r => r.clip + ':' + r.verify.status + '/' + r.meta.frames + 'f').join(' · ')));
     const pv = BVHEXPORT.preview(sc, walk, {});
     rows.push(row('R', 'BVH Export · xem trước: 24 dòng đầu, bắt đầu HIERARCHY', pv.head.split('\n').length === 24 && pv.head.split('\n')[0] === 'HIERARCHY' ? 'PASS' : 'FAIL', pv.meta.joints + ' khớp · ' + pv.head.split('\n').length + ' dòng'));
     const fn = BVHEXPORT.fileName('mocap', 'Walk', { skeleton: 'mixamo', fps: 30 });
@@ -894,8 +926,11 @@ const TESTS = (() => {
       rows.push(row('W', 'Import GLB/FBX · sau nhập xuất được GLB (đọc lại đủ xương/clip)', g2.joints.length === sc2.joints.length && g2.anims.length >= 1 ? 'PASS' : 'FAIL', g2.joints.length + ' xương · ' + g2.anims.length + ' clip'));
       const f2 = await FBX.parse(FBX.write(sc2, [clip], {}).buffer);
       rows.push(row('W', 'Import GLB/FBX · sau nhập xuất được FBX (đọc lại đủ xương/clip)', f2.joints.length === sc2.joints.length && f2.anims.length >= 1 ? 'PASS' : 'FAIL', f2.joints.length + ' xương · ' + f2.anims.length + ' clip'));
-      await A.loadMonk('Walk');
-      rows.push(row('W', 'Import GLB/FBX · trả lại nhân vật chuẩn sau khi nhập thử', A.S.target.joints.length === 33 && A.S.clips.length === 4 ? 'PASS' : 'FAIL', A.S.clips.map(c => c.name).join(', ')));
+      // V10: trả lại đúng rig đích lúc vào nhóm W (targetBefore), không loadMonk.
+      await A.setTarget(targetBefore, { skipAutoSolve: true });
+      const wantClipsW = (targetBefore.anims || []).length;
+      rows.push(row('W', 'Import GLB/FBX · trả lại rig đích sau khi nhập thử', A.S.target === targetBefore && A.S.clips.length === wantClipsW ? 'PASS' : 'FAIL',
+        A.S.clips.map(c => c.name).join(', ') + ' · rig đích: ' + (targetBefore.name || '?')));
     } else rows.push(row('W', 'Import GLB/FBX · nhập thử + xuất lại sau nhập', 'INFO', 'bỏ qua — không đọc được file mẫu qua fetch', 'cần --allow-file-access-from-files hoặc chạy qua http'));
     const OLD = new Set(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'X', 'AC']);
     const oldPass = rows.filter(r => OLD.has(r.group) && r.status === 'PASS').length;
@@ -944,8 +979,11 @@ const TESTS = (() => {
     rows.push(row('AA', 'Sửa lỗi Auto-Rig Gen AI · hoàn tác khôi phục đúng số lỗi ban đầu', s.undone && s.undone.issuesBack === 5 ? 'PASS' : 'FAIL', (s.undone ? s.undone.issuesBack : '?') + ' lỗi trở lại', s.undone ? s.undone.detail : ''));
     rows.push(row('AA', 'Sửa lỗi Auto-Rig Gen AI · khớp thiếu: phát hiện đúng 1, không tự bịa xương', s.missing && s.missing.detected.length === 1 && s.missing.fixAllSkipped === 1 && s.missing.remainingAfterFixAll.length === 1 ? 'PASS' : 'FAIL',
       'phát hiện ' + (s.missing ? s.missing.detected.length : '?') + ' · fixAll bỏ qua ' + (s.missing ? s.missing.fixAllSkipped : '?') + ' · còn ' + (s.missing ? s.missing.remainingAfterFixAll.length : '?'), s.missing ? (s.missing.fixOneDetail || '') : ''));
-    const rc = AIFIX.runChecks(window.BVHAPP.S.target);
-    rows.push(row('AA', 'Sửa lỗi Auto-Rig Gen AI · chạy lại kiểm tra trên hòa thượng: điểm test không tụt', rc.rigtest && rc.rigtest.score >= 90 ? 'PASS' : 'FAIL', 'điểm rig ' + rc.aifixScore + ' · bộ test Rig ' + (rc.rigtest ? rc.rigtest.score : '?'), rc.summary));
+    // V10: hàng này đo rig đích hiện tại (không phải hòa thượng mẫu cố định); rig 0 xương thì INFO
+    const tgtAA = window.BVHAPP.S.target;
+    if (!tgtAA || !tgtAA.joints || !tgtAA.joints.length) rows.push(row('AA', 'Sửa lỗi Auto-Rig Gen AI · chạy lại kiểm tra trên rig đích: không áp dụng (rig 0 xương)', 'INFO', 'rig đích chưa có xương', ''));
+    else { const rc = AIFIX.runChecks(tgtAA);
+      rows.push(row('AA', 'Sửa lỗi Auto-Rig Gen AI · chạy lại kiểm tra trên rig đích: điểm test không tụt', rc.rigtest && rc.rigtest.score >= 90 ? 'PASS' : 'FAIL', 'điểm rig ' + rc.aifixScore + ' · bộ test Rig ' + (rc.rigtest ? rc.rigtest.score : '?'), rc.summary)); }
     rows.push(row('AA', 'Sửa lỗi Auto-Rig Gen AI · TỔNG', s.pass ? 'PASS' : 'FAIL', 'đủ 5 loại lỗi phát hiện + sửa hết + hoàn tác đúng', 'AIFIX.selfCheck()'));
   }
   /* ===================== AP · Tay áo dính thân (Đội T, v8) =====================
@@ -967,14 +1005,14 @@ const TESTS = (() => {
     const fix = FX.fixSleeveWeights(sc, {});
     const m1 = FX.measureSleeve(sc);
     const after0 = Object.values(m1.sides).every(x => x.nWithTorsoW === 0);
-    push('Tay áo: số đỉnh ăn weight thân = 0 sau sửa', after0 ? 'PASS' : 'FAIL',
+    push('Tay áo (hòa thượng mẫu): số đỉnh ăn weight thân = 0 sau sửa', after0 ? 'PASS' : 'FAIL',
       'trước ' + Object.values(m0.sides).map(x => x.nWithTorsoW).join('/') + ' → sau ' + Object.values(m1.sides).map(x => x.nWithTorsoW).join('/') + ' đỉnh',
       'đã gán lại ' + fix.fixed + ' đỉnh · ' + fix.detail);
     // (b) tay giơ 90° (xoay khớp vai): lag trung vị ≤ 10 mm, lag p90 ≤ 20 mm
     const lagOK = Object.values(m1.sides).every(x => x.lagMedianMm <= FX.TH.sleeve.lagMm && x.lagP90Mm <= FX.TH.sleeve.lagP90Mm);
     const lagBefore = Object.values(m0.sides).map(x => x.lagMedianMm + '/' + x.lagP90Mm).join(' · ');
     const lagAfter = Object.values(m1.sides).map(x => x.lagMedianMm + '/' + x.lagP90Mm).join(' · ');
-    push('Tay áo: tay giơ 90° thì tay áo theo tay (lag trung vị ≤ 10 mm, lag p90 ≤ 20 mm)', lagOK ? 'PASS' : 'FAIL',
+    push('Tay áo (hòa thượng mẫu): tay giơ 90° thì tay áo theo tay (lag trung vị ≤ 10 mm, lag p90 ≤ 20 mm)', lagOK ? 'PASS' : 'FAIL',
       'lag trung vị/p90 trước ' + lagBefore + ' mm → sau ' + lagAfter + ' mm',
       'đo bằng AIFIX.measureSleeve: xoay khớp vai 90° quanh trục trước, lag = khoảng cách tới vị trí lý tưởng (weight = kernel tay áo)');
     // (c) ngoài vùng tay áo không đổi weight nào; tổng weight mọi đỉnh = 1
@@ -987,14 +1025,14 @@ const TESTS = (() => {
         if (diff && !inReg.has(mi + ':' + v)) changedOutside++;
         const s = m.wgt[v * 4] + m.wgt[v * 4 + 1] + m.wgt[v * 4 + 2] + m.wgt[v * 4 + 3];
         if (Math.abs(s - 1) > 1e-5) badSum++; } }
-    push('Tay áo: ngoài vùng tay áo không đổi weight nào; tổng weight mọi đỉnh = 1', changedOutside === 0 && badSum === 0 ? 'PASS' : 'FAIL',
+    push('Tay áo (hòa thượng mẫu): ngoài vùng tay áo không đổi weight nào; tổng weight mọi đỉnh = 1', changedOutside === 0 && badSum === 0 ? 'PASS' : 'FAIL',
       'đổi ngoài vùng: ' + changedOutside + ' đỉnh · tổng weight lệch: ' + badSum + ' đỉnh',
       'so bản đã sửa với hòa thượng mới nạp (monkScene)');
     const counted = an.filter(r => r.status !== 'INFO');
     const p = counted.filter(r => r.status === 'PASS').length;
     const f = counted.filter(r => r.status === 'FAIL').length;
     const w = counted.filter(r => r.status === 'WARN').length;
-    push('Tay áo dính thân · TỔNG', f ? 'FAIL' : 'PASS', `${p} PASS / ${w} WARN / ${f} FAIL`, `AIFIX.measureSleeve + fixSleeveWeights · ${an.length} hàng`);
+    push('Tay áo dính thân (hòa thượng mẫu) · TỔNG', f ? 'FAIL' : 'PASS', `${p} PASS / ${w} WARN / ${f} FAIL`, `AIFIX.measureSleeve + fixSleeveWeights trên hòa thượng mẫu · ${an.length} hàng`);
   }
   async function runAB(rows) {
     const A = window.BVHAPP;
@@ -1020,9 +1058,12 @@ const TESTS = (() => {
     void rep;
   }
   async function runAD(rows) {
-    const s = AUTOGEN.selfCheck(window.BVHAPP.S.target);
+    const scAD = window.BVHAPP.S.target;
+    // V10 · guard rig 0 xương
+    if (!scAD || !scAD.joints || !scAD.joints.length) { rows.push(row('AD', 'Auto Gen IK/FK · rig 0 xương: không áp dụng', 'INFO', 'rig đích chưa có xương', 'không đo rig chưa rig')); return; }
+    const s = AUTOGEN.selfCheck(scAD);
     for (const c of s.checks) rows.push(row('AD', 'Auto Gen IK/FK · ' + c.name, c.st, c.value, c.detail));
-    rows.push(row('AD', 'Auto Gen IK/FK · TỔNG', s.fail ? 'FAIL' : 'PASS', `${s.pass} PASS / ${s.fail} FAIL`, 'AUTOGEN.selfCheck() trên hòa thượng'));
+    rows.push(row('AD', 'Auto Gen IK/FK · TỔNG', s.fail ? 'FAIL' : 'PASS', `${s.pass} PASS / ${s.fail} FAIL`, 'AUTOGEN.selfCheck() trên rig đích'));
   }
   async function runAE(rows) {
     const s = CHIBI.selfCheck();
@@ -1033,6 +1074,8 @@ const TESTS = (() => {
   }
   async function runAF(rows) {
     const sc = window.BVHAPP.S.target;
+    // V10 · guard rig 0 xương
+    if (!sc || !sc.joints || !sc.joints.length) { rows.push(row('AF', 'Rig Controls · rig 0 xương: không áp dụng', 'INFO', 'rig đích chưa có xương', 'không đo rig chưa rig')); return; }
     const ag = CTRL2.autoGenSelfCheck(sc);
     for (const c of ag.checks) rows.push(row('AF', 'Rig Controls · Auto Gen · ' + c.name, c.ok ? 'PASS' : 'FAIL', c.detail));
     rows.push(row('AF', 'Rig Controls · Auto Gen · TỔNG', ag.fail ? 'FAIL' : 'PASS', `${ag.pass} PASS / ${ag.fail} FAIL`, 'CTRL2.autoGenSelfCheck() — chạy TRƯỚC selfCheck vì selfCheck tạo control SC-* làm autoGen bỏ qua tạo mới'));
@@ -1047,22 +1090,24 @@ const TESTS = (() => {
     const monk = window.BVHAPP.monkScene();
     const tr = SKEL2.treeRows(monk);
     const labelled = tr.filter(r => r.roleVi).length;
-    rows.push(row('AG', 'Skeleton · nhãn vai trò: mọi hàng cây xương đều có nhãn tiếng Việt', labelled === tr.length ? 'PASS' : 'FAIL', labelled + '/' + tr.length + ' hàng có nhãn', 'hòa thượng ' + monk.joints.length + ' khớp'));
+    rows.push(row('AG', 'Skeleton (hòa thượng mẫu) · nhãn vai trò: mọi hàng cây xương đều có nhãn tiếng Việt', labelled === tr.length ? 'PASS' : 'FAIL', labelled + '/' + tr.length + ' hàng có nhãn', 'hòa thượng mẫu ' + monk.joints.length + ' khớp'));
     const d0 = SKEL2.getDisplay();
     SKEL2.setDisplay({ boneScale: 2 });
     const d1 = SKEL2.getDisplay();
     SKEL2.setDisplay({ boneScale: d0.boneScale });
-    rows.push(row('AG', 'Skeleton · cỡ xương lưu đúng opts (boneScale 2 rồi trả lại)', d1.boneScale === 2 && SKEL2.getDisplay().boneScale === d0.boneScale ? 'PASS' : 'FAIL', '1 → 2 → ' + SKEL2.getDisplay().boneScale, 'hình vẽ theo boneScale chờ hook H2 ở 08_render.js'));
+    rows.push(row('AG', 'Skeleton (hòa thượng mẫu) · cỡ xương lưu đúng opts (boneScale 2 rồi trả lại)', d1.boneScale === 2 && SKEL2.getDisplay().boneScale === d0.boneScale ? 'PASS' : 'FAIL', '1 → 2 → ' + SKEL2.getDisplay().boneScale, 'hình vẽ theo boneScale chờ hook H2 ở 08_render.js'));
     const R = SK.roles(monk);
     const info = SKEL2.boneInfo(monk, R.upperarm_L);
-    rows.push(row('AG', 'Skeleton · thông tin xương: vai trò + độ dài + vùng', info.role === 'upperarm_L' && info.lenMm > 0 ? 'PASS' : 'FAIL', info.name + ' · ' + info.roleVi + ' · dài ' + info.lenMm + ' mm', 'vùng ' + info.region));
+    rows.push(row('AG', 'Skeleton (hòa thượng mẫu) · thông tin xương: vai trò + độ dài + vùng', info.role === 'upperarm_L' && info.lenMm > 0 ? 'PASS' : 'FAIL', info.name + ' · ' + info.roleVi + ' · dài ' + info.lenMm + ' mm', 'vùng ' + info.region));
     const sel = SKEL2.selectBone(monk, R.hand_L);
-    rows.push(row('AG', 'Skeleton · tìm/chọn xương: chọn bàn tay trái', sel.idx === R.hand_L ? 'PASS' : 'FAIL', sel.name, 'VIEW.opts.selJoint=' + (typeof VIEW !== 'undefined' ? VIEW.opts.selJoint : '?')));
+    rows.push(row('AG', 'Skeleton (hòa thượng mẫu) · tìm/chọn xương: chọn bàn tay trái', sel.idx === R.hand_L ? 'PASS' : 'FAIL', sel.name, 'VIEW.opts.selJoint=' + (typeof VIEW !== 'undefined' ? VIEW.opts.selJoint : '?')));
   }
   async function runAH(rows) {
     const A = window.BVHAPP, sc = A.S.target;
+    // V10 · guard rig 0 xương (selfCheck trên rig đích; phần chibi tổng hợp vẫn chạy sau guard? Không — guard trả sớm, chibi là fixture phụ, không đo rig đích)
+    if (!sc || !sc.joints || !sc.joints.length) { rows.push(row('AH', 'IK/FK mở rộng tiếp · rig 0 xương: không áp dụng', 'INFO', 'rig đích chưa có xương', 'không đo rig chưa rig')); return; }
     const s1 = IKFK3.selfCheck(sc);
-    for (const c of s1.checks) rows.push(row('AH', 'IK/FK mở rộng tiếp · hòa thượng · ' + c.name, c.st, c.value, c.detail));
+    for (const c of s1.checks) rows.push(row('AH', 'IK/FK mở rộng tiếp · rig đích · ' + c.name, c.st, c.value, c.detail));
     const ch = RIG.build(RIG.defaults('chibi25'), 'mixamo', false);
     const s2 = IKFK3.selfCheck(ch);
     for (const c of s2.checks) rows.push(row('AH', 'IK/FK mở rộng tiếp · chibi · ' + c.name, c.st, c.value, c.detail));
@@ -1075,7 +1120,7 @@ const TESTS = (() => {
     const ej = IKFK3.exportPoles(sc);
     const nImp = IKFK3.importPoles(sc, ej);
     rows.push(row('AH', 'IK/FK mở rộng tiếp · lưu/tải cực (export/import JSON vòng tròn)', nImp.ok && nImp.applied >= 1 ? 'PASS' : 'FAIL', 'nhập lại ' + (nImp.applied != null ? nImp.applied : '?') + ' cực', ej.slice(0, 80)));
-    rows.push(row('AH', 'IK/FK mở rộng tiếp · TỔNG', (s1.fail || 0) + (s2.fail || 0) ? 'FAIL' : 'PASS', `hòa thượng ${s1.pass} PASS / ${s1.fail} FAIL · chibi ${s2.pass} PASS / ${s2.fail} FAIL`, 'IKFK3.selfCheck()'));
+    rows.push(row('AH', 'IK/FK mở rộng tiếp · TỔNG', (s1.fail || 0) + (s2.fail || 0) ? 'FAIL' : 'PASS', `rig đích ${s1.pass} PASS / ${s1.fail} FAIL · chibi ${s2.pass} PASS / ${s2.fail} FAIL`, 'IKFK3.selfCheck()'));
   }
   async function runAI(rows) {
     const s = SKELAI.selfCheck();
@@ -1094,23 +1139,23 @@ const TESTS = (() => {
     const sc = (A && typeof A.monkScene === 'function' && window.MONK_GLB_B64) ? A.monkScene() : null;
     if (!sc) { push('Râu & cổ · có hòa thượng mẫu để đo', 'FAIL', 'MONK_GLB_B64 thiếu'); return; }
     const before = A.MONKFIX.measureBeard(sc, {});
-    if (!before.ok) { push('Râu & cổ · đo được vùng râu', 'FAIL', before.reason); return; }
+    if (!before.ok) {     push('Râu & cổ (hòa thượng mẫu) · đo được vùng râu', 'FAIL', before.reason); return; }
     const fx = A.MONKFIX.fixBeardWeights(sc, {});
-    if (!fx.ok) { push('Râu & cổ · áp sửa weight râu chạy được', 'FAIL', fx.reason); return; }
+    if (!fx.ok) {     push('Râu & cổ (hòa thượng mẫu) · áp sửa weight râu chạy được', 'FAIL', fx.reason); return; }
     const after = A.MONKFIX.measureBeard(sc, {});
     A.MONKFIX.undoBeardWeights(sc);
     // (a) đỉnh râu lõi không ăn weight Cổ sau sửa — FAIL nếu max Neck lõi > 0
-    push('Râu & cổ · đỉnh râu lõi không ăn weight Cổ (max Neck lõi = 0 sau sửa)',
+        push('Râu & cổ (hòa thượng mẫu) · đỉnh râu lõi không ăn weight Cổ (max Neck lõi = 0 sau sửa)',
       after.ok && after.maxNeckCore === 0 ? 'PASS' : 'FAIL',
       `max Neck lõi ${before.maxNeckCore} → ${after.maxNeckCore}`, `${after.n} đỉnh · lõi ${after.core}`);
     // (b) xoay cổ ±30° râu lõi lệch < 2 mm — cách tính: lệch = |skin thật − chuyển động
     // cứng 100% theo Head| (POSE.rotateWorld cổ ±30° + SK.skinPositions), lấy max trên lõi
-    push('Râu & cổ · xoay cổ ±30° râu lõi lệch < 2 mm',
+        push('Râu & cổ (hòa thượng mẫu) · xoay cổ ±30° râu lõi lệch < 2 mm',
       after.ok && after.rot['neckYaw+30'].coreMaxMm < 2 && after.rot['neckYaw-30'].coreMaxMm < 2 ? 'PASS' : 'FAIL',
       `lệch lõi max ${before.rot['neckYaw+30'].coreMaxMm} mm → ${after.rot['neckYaw+30'].coreMaxMm} mm`,
       `TB ${before.rot['neckYaw+30'].coreMeanMm} → ${after.rot['neckYaw+30'].coreMeanMm} mm`);
     // (c) xoay đầu ±30° râu đi theo đầu (lệch lõi < 2 mm) — cùng cách tính, xoay khớp Head
-    push('Râu & cổ · xoay đầu ±30° râu đi theo đầu (lệch lõi < 2 mm)',
+        push('Râu & cổ (hòa thượng mẫu) · xoay đầu ±30° râu đi theo đầu (lệch lõi < 2 mm)',
       after.ok && after.rot['headYaw+30'].coreMaxMm < 2 && after.rot['headYaw-30'].coreMaxMm < 2 ? 'PASS' : 'FAIL',
       `lệch lõi max ${before.rot['headYaw+30'].coreMaxMm} mm → ${after.rot['headYaw+30'].coreMaxMm} mm`,
       `TB ${before.rot['headYaw+30'].coreMeanMm} → ${after.rot['headYaw+30'].coreMeanMm} mm`);
@@ -1118,7 +1163,7 @@ const TESTS = (() => {
     const p = counted.filter(r => r.status === 'PASS').length;
     const f = counted.filter(r => r.status === 'FAIL').length;
     const w = counted.filter(r => r.status === 'WARN').length;
-    push('Râu & cổ · TỔNG', f ? 'FAIL' : 'PASS', `${p} PASS / ${w} WARN / ${f} FAIL`, `MONKFIX.measureBeard + fixBeardWeights · ${an.length} hàng`);
+        push('Râu & cổ (hòa thượng mẫu) · TỔNG', f ? 'FAIL' : 'PASS', `${p} PASS / ${w} WARN / ${f} FAIL`, `MONKFIX.measureBeard + fixBeardWeights trên hòa thượng mẫu · ${an.length} hàng`);
   }
   /* ===================== AN · Skeleton AI · đặt khớp theo hình học (Đội H, v8) =====================
      Đo khoảng cách khớp–mesh của SKELAI (hợp đồng đội F, src/56_skelai.js):
@@ -1408,6 +1453,9 @@ const TESTS = (() => {
     const push = (name, status, value, detail = '') => { const r = row('AZ', name, status, value, detail); rows.push(r); return r; };
     if (!A || !A.MOCAPSIM) { push('MOCAPSIM chưa nạp', 'FAIL', '', 'src/76_mocapsim.js chưa có trong build'); return; }
     const MS = A.MOCAPSIM, monk = A.S.target;
+    // V10: biến monk ở đây = rig đích lúc vào nhóm AZ (không nhất thiết là hòa
+    // thượng mẫu); finally phải trả lại đúng rig này, không loadMonk.
+    if (monk && (!monk.joints || !monk.joints.length)) { push('Mô phỏng mocap · rig 0 xương: không áp dụng', 'INFO', 'rig đích chưa có xương', 'không retarget lên rig chưa rig'); return; }
     const az = [];
     const infoSkip = (names, reason) => { for (const n of names) az.push(push(n, 'INFO', 'bỏ qua — ' + reason, 'fixture chưa có trên máy chủ (HTTP 404); kiểm bằng probe trình duyệt')); };
     // digest nội dung track (FNV-1a trên byte Float32) — giống probe wrongclip:
@@ -1516,7 +1564,8 @@ const TESTS = (() => {
         else throw e;
       }
     } finally {
-      try { await A.loadMonk('Walk'); } catch (e) { /* giữ nguyên đích nếu khôi phục lỗi */ }
+      // V10: trả lại đúng rig đích lúc vào nhóm AZ (biến monk), KHÔNG loadMonk.
+      try { if (monk && A.S.target !== monk) await A.setTarget(monk, { skipAutoSolve: true }); } catch (e) { /* giữ nguyên đích nếu khôi phục lỗi */ }
     }
     const nPass = az.filter(r => r.status === 'PASS').length, nFail = az.filter(r => r.status === 'FAIL').length, nInfo = az.filter(r => r.status === 'INFO').length;
     rows.push(row('AZ', 'Sửa 2 bug (Z-up + xuất nhầm clip) · TỔNG', nFail ? 'FAIL' : nInfo ? 'INFO' : 'PASS', `${nPass} PASS / ${nFail} FAIL / ${nInfo} INFO / ${az.length} hàng`, 'probe_zup_bug1 + probe_wrongclip_bug2'));
@@ -1525,15 +1574,17 @@ const TESTS = (() => {
      Gọi selfCheck() của cả 5 module logic mới, mỗi check thành 1 row(), giữ
      đúng ngưỡng đội cũ đã dùng (snap ≤ 0,5 mm, bake ≤ 0,0005 mm, trượt foot-lock
      ≤ 2 mm, lún sau FLOOR ≤ 1 mm, pole error theo số hiệu chuẩn). KHÔNG đổi
-     rule/ngưỡng test cũ. Rig kiểm: S.target (hòa thượng mẫu) — rig này chỉ có
-     xương ngón trỏ nên 2 check ngón của CONSTRAINTS (cần Middle/Ring) FAIL do
-     thiếu xương, không phải lỗi module. */
+     rule/ngưỡng test cũ. Rig kiểm: S.target lúc chạy (rig đích của user — V10;
+     trên hòa thượng mẫu rig này chỉ có xương ngón trỏ nên 2 check ngón của
+     CONSTRAINTS (cần Middle/Ring) FAIL do thiếu xương, không phải lỗi module. */
   async function runV9(rows) {
     const A = window.BVHAPP;
     const v9 = [];
     const push = (name, status, value, detail = '') => { const r = row('V9', name, status, value, detail); rows.push(r); v9.push(r); return r; };
     const sc = (A && A.S && A.S.target) || null;
     if (!sc) { push('V9 · có rig để kiểm', 'FAIL', 'chưa có rig (S.target null)'); push('V9 · IK/FK Control Rig · TỔNG', 'FAIL', '0 PASS / 1 FAIL / 1 hàng', 'chưa có S.target'); return; }
+    // V10 · guard rig 0 xương: không đo, không crash (selfCheck các module V9 trên scene 0 xương)
+    if (!sc.joints || !sc.joints.length) { push('V9 · rig 0 xương: không áp dụng', 'INFO', 'rig đích chưa có xương', 'không kiểm IK/FK trên rig chưa rig'); return; }
     const rigLbl = `${sc.name || '?'} · ${sc.joints.length} xương`;
     const mods = [
       ['CTRLBONES', 'Xương CTRL', typeof CTRLBONES !== 'undefined' ? CTRLBONES : null],
@@ -1562,9 +1613,9 @@ const TESTS = (() => {
     const aq = [];
     const push = (name, status, value, detail = '') => { const r = row('AQ', name, status, value, detail); rows.push(r); aq.push(r); return r; };
     const infoRows = reason => {
-      push('Walk · lệch gối chính diện ≤ 15 mm mọi frame', 'INFO', reason, 'cần clip Walk của hòa thượng mẫu');
-      push('Walk · bàn chân lúc chạm đất trong ±15° so với hướng đi', 'INFO', reason, 'cần clip Walk của hòa thượng mẫu');
-      push('Walk · góc gập gối 0–65° (không duỗi ngược, không gập quá)', 'INFO', reason, 'cần clip Walk của hòa thượng mẫu');
+      push('Walk (hòa thượng mẫu) · lệch gối chính diện ≤ 15 mm mọi frame', 'INFO', reason, 'cần clip Walk của hòa thượng mẫu');
+      push('Walk (hòa thượng mẫu) · bàn chân lúc chạm đất trong ±15° so với hướng đi', 'INFO', reason, 'cần clip Walk của hòa thượng mẫu');
+      push('Walk (hòa thượng mẫu) · góc gập gối 0–65° (không duỗi ngược, không gập quá)', 'INFO', reason, 'cần clip Walk của hòa thượng mẫu');
     };
     const totalRow = () => {
       const counted = aq.filter(r => r.status !== 'INFO');
@@ -1573,9 +1624,9 @@ const TESTS = (() => {
       push('Chân trong clip Walk · TỔNG', f ? 'FAIL' : 'PASS', `${p} PASS / ${f} FAIL`, 'LEGCLIPFIX.measure trên clip Walk hòa thượng mẫu');
     };
     if (!L || typeof L.measure !== 'function') {
-      push('Walk · lệch gối chính diện ≤ 15 mm mọi frame', 'FAIL', 'thiếu module LEGCLIPFIX', 'cần LEGCLIPFIX.measure (src/73_legclipfix.js)');
-      push('Walk · bàn chân lúc chạm đất trong ±15° so với hướng đi', 'FAIL', 'thiếu module LEGCLIPFIX', 'cần LEGCLIPFIX.measure (src/73_legclipfix.js)');
-      push('Walk · góc gập gối 0–65° (không duỗi ngược, không gập quá)', 'FAIL', 'thiếu module LEGCLIPFIX', 'cần LEGCLIPFIX.measure (src/73_legclipfix.js)');
+      push('Walk (hòa thượng mẫu) · lệch gối chính diện ≤ 15 mm mọi frame', 'FAIL', 'thiếu module LEGCLIPFIX', 'cần LEGCLIPFIX.measure (src/73_legclipfix.js)');
+      push('Walk (hòa thượng mẫu) · bàn chân lúc chạm đất trong ±15° so với hướng đi', 'FAIL', 'thiếu module LEGCLIPFIX', 'cần LEGCLIPFIX.measure (src/73_legclipfix.js)');
+      push('Walk (hòa thượng mẫu) · góc gập gối 0–65° (không duỗi ngược, không gập quá)', 'FAIL', 'thiếu module LEGCLIPFIX', 'cần LEGCLIPFIX.measure (src/73_legclipfix.js)');
       totalRow(); return;
     }
     const monk = (A && typeof A.monkScene === 'function' && window.MONK_GLB_B64) ? A.monkScene() : null;
@@ -1584,24 +1635,24 @@ const TESTS = (() => {
     if (!walkAnim) { infoRows('không có clip Walk'); totalRow(); return; }
     let m;
     try { m = L.measure(monk, walkAnim); } catch (e) {
-      push('Walk · lệch gối chính diện ≤ 15 mm mọi frame', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '');
-      push('Walk · bàn chân lúc chạm đất trong ±15° so với hướng đi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '');
-      push('Walk · góc gập gối 0–65° (không duỗi ngược, không gập quá)', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '');
+      push('Walk (hòa thượng mẫu) · lệch gối chính diện ≤ 15 mm mọi frame', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '');
+      push('Walk (hòa thượng mẫu) · bàn chân lúc chạm đất trong ±15° so với hướng đi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '');
+      push('Walk (hòa thượng mẫu) · góc gập gối 0–65° (không duỗi ngược, không gập quá)', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '');
       totalRow(); return;
     }
     // (a) lệch gối chính diện ≤ 15 mm mọi frame (FAIL nếu tệ nhất > 25 mm)
-    push('Walk · lệch gối chính diện ≤ 15 mm mọi frame',
+    push('Walk (hòa thượng mẫu) · lệch gối chính diện ≤ 15 mm mọi frame',
       m.summary.worstFront.v <= 15 ? 'PASS' : (m.summary.worstFront.v > 25 ? 'FAIL' : 'WARN'),
       `tệ nhất ${m.summary.worstFront.v.toFixed(1)} mm (frame ${m.summary.worstFront.k} ${m.summary.worstFront.side})`,
       'kneeDevFrontMm mặt phẳng x–y, quy ước đội F (SKELAI.measurePlacement); khoảng cách 3D không dùng vì gối gập là lệch theo hình học');
     // (b) hướng bàn chân lúc chạm đất trong ±15° so với hướng đi (+Z)
     const cL = m.frames[m.summary.contact.L].legs.L.footYawDeg, cR = m.frames[m.summary.contact.R].legs.R.footYawDeg;
-    push('Walk · bàn chân lúc chạm đất trong ±15° so với hướng đi',
+    push('Walk (hòa thượng mẫu) · bàn chân lúc chạm đất trong ±15° so với hướng đi',
       Math.max(Math.abs(cL), Math.abs(cR)) <= 15 ? 'PASS' : 'FAIL',
       `chạm đất L ${cL.toFixed(1)}° / R ${cR.toFixed(1)}° (frame ${m.summary.contact.L}/${m.summary.contact.R})`,
       'footYawDeg trục khớp cổ chân→ngón so với +Z; sinh lý chĩa ngoài 5–10°, nới tới ±15° cho chibi');
     // (c) góc gập gối khi đi bộ trong khoảng sinh lý 0–65°
-    push('Walk · góc gập gối 0–65° (không duỗi ngược, không gập quá)',
+    push('Walk (hòa thượng mẫu) · góc gập gối 0–65° (không duỗi ngược, không gập quá)',
       (m.summary.maxFlex.v <= 65 && Math.min(...m.frames.flatMap(f => [f.legs.L.kneeFlexDeg, f.legs.R.kneeFlexDeg])) >= -2) ? 'PASS' : 'FAIL',
       `lớn nhất ${m.summary.maxFlex.v.toFixed(1)}° (frame ${m.summary.maxFlex.k} ${m.summary.maxFlex.side})`,
       'gập gối đi bộ thường đạt ~60° lúc vung, ~0–20° lúc trụ; ngưỡng 65° theo Perry, Gait Analysis; duỗi ngược (< −2°) là FAIL');
@@ -1616,6 +1667,17 @@ const TESTS = (() => {
   }
   async function runAll(progress = () => {}) {
     const rows = []; const t0 = performance.now();
+    // ================= V10 · snapshot + khôi phục rig đích =================
+    // Lỗi gốc: AC/W/AZ tự loadMonk('Walk') giữa chừng nên các nhóm live sau đó
+    // đo hòa thượng mẫu thay vì rig user vừa import. Sửa tối thiểu: snapshot
+    // rig đích + clip đang phát lúc bắt đầu; AC/W/AZ trả lại đúng rig này
+    // (xem từng nhóm); cuối runAll khôi phục lần nữa trong mọi trường hợp.
+    // Không đổi rule/ngưỡng test cũ; chỉ thêm 1 hàng INFO ghi rõ đo ai.
+    const A0 = window.BVHAPP;
+    const targetBefore = A0 && A0.S ? A0.S.target : null;
+    const animBefore = A0 && A0.S ? A0.S.anim : null;
+    const targetLbl = t => t ? (t.name || '?') + ' · ' + (t.joints ? t.joints.length : 0) + ' xương · ' + ((t.anims || []).length) + ' clip' : 'chưa có rig';
+    rows.push(row('A', 'Đang kiểm (V10): rig đích lúc bắt đầu suite', 'INFO', targetLbl(targetBefore), 'các nhóm live đo rig này; nhóm ghi “hòa thượng mẫu” là hồi quy fixture, không phải rig đích'));
     // A. toán
     { let e1 = 0, e2 = 0, e3 = 0, e4 = 0; for (let i = 0; i < 300; i++) { const q = rq(), m = M.q2m3(q); e1 = Math.max(e1, M.qangle(q, M.m32q(m)));
         const z = M.m3ToEuler(m, 'ZXY'); e2 = Math.max(e2, M.qangle(q, M.m32q(M.eulerToM3('ZXY', z))));
@@ -1705,13 +1767,13 @@ const TESTS = (() => {
       if (sol.hipDrop > 0) rows.push(row('G', tag + ' — hạ hông tối đa để chân neo với tới', sol.hipDrop / 1.78 < 0.04 ? 'PASS' : 'WARN', (sol.hipDrop * 100).toFixed(1) + ' cm', '')); }
     try { await runAdv(rows, progress); } catch (e) { rows.push(row('N', 'Bộ kiểm thử nâng cao lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runCap(rows); } catch (e) { rows.push(row('X', 'Bộ kiểm thử chụp frame lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
-    try { await runClipSwitch(rows); } catch (e) { rows.push(row('AC', 'Bộ kiểm thử đổi clip lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runClipSwitch(rows, targetBefore); } catch (e) { rows.push(row('AC', 'Bộ kiểm thử đổi clip lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     progress(0.95); try { await PARTS.runTests(rows, row); } catch (e) { rows.push(row('P', 'Bộ kiểm thử bộ phận lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     progress(0.97); try { await ARMS.runTests(rows, row); } catch (e) { rows.push(row('O', 'Bộ kiểm thử tay lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runCtrl(rows, progress); } catch (e) { rows.push(row('K', 'Bộ kiểm thử định nghĩa / remap / IK mở rộng lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runRig(rows, progress); } catch (e) { rows.push(row('H', 'Bộ kiểm thử dựng xương / da / IK lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
-    try { await runQ(rows); } catch (e) { rows.push(row('Q', 'Bộ kiểm thử Rig 3DLabTools lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
-    try { await runR(rows); } catch (e) { rows.push(row('R', 'Bộ kiểm thử BVH Export lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runQ(rows, targetBefore); } catch (e) { rows.push(row('Q', 'Bộ kiểm thử Rig 3DLabTools lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runR(rows, targetBefore); } catch (e) { rows.push(row('R', 'Bộ kiểm thử BVH Export lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runS(rows); } catch (e) { rows.push(row('S', 'Bộ kiểm thử IK/FK mở rộng lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runT(rows); } catch (e) { rows.push(row('T', 'Bộ kiểm thử Mocap video lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runU(rows); } catch (e) { rows.push(row('U', 'Bộ kiểm thử Viewport lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
@@ -1749,6 +1811,18 @@ const TESTS = (() => {
     try { await runAZ(rows); } catch (e) { rows.push(row('AZ', 'Bộ kiểm thử Sửa 2 bug (Z-up + xuất nhầm clip) lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runV9(rows); } catch (e) { rows.push(row('V9', 'Bộ kiểm thử IK/FK Control Rig (V9) lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await SNAPSHOT.runTests(rows, row); } catch (e) { rows.push(row('AM', 'Bộ kiểm thử Snapshot lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    // V10 · cuối suite: nếu target đổi giữa chừng (vd. user import lúc đang
+    // chạy test — chọn snapshot + ghi INFO, không disable input Import), ghi
+    // 1 hàng INFO rồi trả lại đúng rig đích lúc bắt đầu + clip đang phát.
+    try {
+      const curT = A0 && A0.S ? A0.S.target : null;
+      if (targetBefore && curT !== targetBefore)
+        rows.push(row('A', 'Kiểm thử (V10) · target đổi giữa chừng: đã trả lại rig đích lúc bắt đầu', 'INFO',
+          'lúc bắt đầu: ' + targetLbl(targetBefore) + ' · lúc cuối suite: ' + targetLbl(curT),
+          'import lúc đang chạy test — các nhóm sau đó đo rig mới, các nhóm trước đo rig cũ'));
+      if (targetBefore && A0.S.target !== targetBefore) await A0.setTarget(targetBefore, { skipAutoSolve: true });
+      if (animBefore && A0.S.clips.some(c => c.name === animBefore.name)) A0.playClip(animBefore.name);
+    } catch (e) { /* khôi phục lỗi thì giữ nguyên đích — không làm hỏng bảng test */ }
     rows.push(row('A', 'Tổng thời gian chạy kiểm thử', 'INFO', ((performance.now() - t0) / 1000).toFixed(2) + ' s'));
     progress(1);
     return rows;
