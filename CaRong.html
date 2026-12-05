@@ -1,0 +1,1120 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CASCADEUR AI PRO STUDIO — CaRong.html · AccuRIG + Cascadeur</title>
+<link rel="stylesheet" href="src/00_shell.css">
+<style>
+/* ===== CaRong — CASCADEUR AI PRO STUDIO (SPEC §17) =====
+   Chi ghi de bo cuc; mau sac/nut co ban giu nguyen 00_shell.css.
+   Tuong thich Chrome cu: khong dung :has, subgrid, nesting. */
+html,body{height:100%}
+body{display:flex;flex-direction:column}
+header.cr-top{position:static;flex:none;flex-wrap:wrap;row-gap:6px}
+.cr-top h1{white-space:nowrap}
+.cr-top .modesw{display:flex;gap:6px}
+.cr-top .modesw button{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:6px 12px;font-weight:650;cursor:pointer}
+.cr-top .modesw button.on{background:var(--acc);color:#071425;border-color:var(--acc)}
+.cr-top .topbtns{display:flex;gap:6px;flex-wrap:wrap}
+.cr-top .topbtns .tbtn{white-space:nowrap}
+.cr-layout{flex:1;min-height:0;display:grid;grid-template-columns:250px minmax(0,1fr) 400px}
+.cr-left{display:flex;flex-direction:column;min-height:0;background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;padding:10px 12px 30px}
+.cr-left h3{font-size:12px;margin:14px 0 6px}
+.cr-left h3:first-child{margin-top:2px}
+.cr-tree{font:12px var(--mono);color:#c7cedb}
+.cr-tree div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:1px 4px;cursor:default;border-radius:4px}
+.cr-tree div:hover{background:#1b2130}
+.cr-clip{display:flex;gap:6px;align-items:center;padding:4px 0}
+.cr-clip .btn{padding:4px 8px;font-size:12.5px;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cr-bottom{flex:none;border-top:1px solid var(--line);background:var(--panel)}
+.cr-bottom .btabs{display:flex;gap:2px;padding:6px 10px 0}
+.cr-bottom .btabs button{background:none;border:0;border-bottom:2px solid transparent;padding:8px 12px;color:var(--mut);cursor:pointer;font-weight:600}
+.cr-bottom .btabs button.on{color:var(--txt);border-bottom-color:var(--acc)}
+.cr-bottom .bpanes{padding:4px 10px 10px}
+.cr-bottom .bpane{display:none}
+.cr-bottom .bpane.on{display:block}
+#carongTimeline{border-top:0}
+.cr-dope{font:12px var(--mono);max-height:150px;overflow-y:auto}
+.cr-dope-row{display:grid;grid-template-columns:170px 1fr;gap:8px;align-items:center;padding:1px 0}
+.cr-dope-row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c7cedb}
+.cr-dope-row i{display:block;height:10px;background:var(--acc);opacity:.55;border-radius:3px}
+.cr-float{position:fixed;right:420px;top:64px;width:330px;max-height:62vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;z-index:20;display:none;box-shadow:0 8px 30px rgba(0,0,0,.5);padding:10px 12px 16px}
+.cr-float.open{display:block}
+.cr-float h3{margin:2px 0 8px}
+.cr-float .x{float:right}
+.cr-badge{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:5px;background:var(--warn);color:#3a2a00}
+.cr-badge.ok{background:var(--pass);color:#062}
+.cr-badge.info{background:var(--info);color:#0b1440}
+body[data-cr-mode="accurig"] #crModeAccu{box-shadow:0 0 0 2px var(--acc2)}
+body[data-cr-mode="cascadeur"] #crModeCasc{box-shadow:0 0 0 2px var(--acc2)}
+@media (max-width:900px){
+  .cr-layout{display:flex;flex-direction:column;overflow-y:auto}
+  .cr-layout .stage{height:47vh;height:47dvh;flex:none;border-right:0;border-bottom:1px solid var(--line)}
+  .cr-left{order:2;border-right:0;border-top:1px solid var(--line);overflow:visible;padding-bottom:20px}
+  .cr-layout aside{order:3}
+  .cr-bottom{order:4}
+  .cr-float{right:8px;left:8px;width:auto;top:60px}
+  header.cr-top h1 small{display:none}
+  .cr-top .pill{max-width:34vw}
+}
+</style>
+</head>
+<body>
+<header class="cr-top"><h1>CASCADEUR AI PRO STUDIO <small>CaRông · AccuRIG + Cascadeur</small></h1>
+<div class="modesw" id="crModeSw"><button type="button" id="crModeAccu" title="AccuRIG — auto-rig 1 click">AccuRIG</button><button type="button" id="crModeCasc" class="on" title="Cascadeur — AI-assisted animation (procedural/local, chưa có AI API key)">Cascadeur</button></div>
+<div class="topbtns">
+<button type="button" class="tbtn" id="crTopImport" title="Nhập GLB/FBX (rigged + unrigged) — mở tab Nhập / Xuất">⬆ Nhập</button>
+<button type="button" class="tbtn" id="crTopExpGlb" title="Xuất .glb (dùng đúng nút Xuất ở tab 4)">GLB</button>
+<button type="button" class="tbtn" id="crTopExpFbx" title="Xuất .fbx (dùng đúng nút Xuất ở tab 4)">FBX</button>
+<button type="button" class="tbtn" id="crTopExpBvh" title="Xuất .bvh (dùng đúng nút Xuất ở tab 4)">BVH</button>
+<button type="button" class="tbtn" id="crTopAI" title="Mở panel AI Assistant (lệnh local thật)">🤖 AI</button>
+<button type="button" class="tbtn" id="crTopTraj" title="Mở Trajectory Editor">Trajectory</button>
+<button type="button" class="tbtn" id="crTopPose" title="Mở Pose Library">Pose</button>
+<button type="button" class="tbtn" id="crTopMocap" title="Mở Motion Capture">Mocap</button>
+<button type="button" class="tbtn" id="crTopQA" title="Mở QA Studio — ANIMATION QA & REVIEW STUDIO (Phase 10–17)">QA Studio</button>
+<button type="button" class="tbtn" id="crTopSave" title="Lưu mô tả project (.json) — chưa lưu mesh/rig">Lưu project</button>
+<button type="button" class="tbtn" id="crTopOpen" title="Mở file project (.json) đã lưu">Mở project</button>
+<input type="file" id="crProjFile" accept=".json" hidden>
+</div>
+<div class="pill" id="status">Sẵn sàng</div></header>
+<div class="cr-layout">
+<div class="cr-left" id="crLeft">
+  <h3>Character Hierarchy</h3><div class="note" id="crHierarchy">Chưa có nhân vật. Nhập GLB/FBX ở tab ★ Nhập / Xuất, hoặc chờ demo tự nạp.</div>
+  <h3>Skeleton Tree</h3><div class="cr-tree" id="crSkelTree">—</div>
+  <h3>Animation Library</h3><div id="crAnimLib"><div class="note">Chưa có clip.</div></div>
+  <div class="note">Idle = đứng thở. Mọi clip procedural đều ghi rõ procedural — không ghi là AI.</div>
+</div>
+  <section class="stage">
+    <div class="views" id="views">
+      <div class="vp"><canvas id="gl"></canvas>
+        <div class="tb">
+          <!-- Đội L (v8): nút chụp nhanh đặt ĐẦU thanh công cụ viewport nên luôn thấy
+               (mobile .tb cuộn ngang — đặt cuối hàng sẽ lại bị khuất như tab 5).
+               onclick gọi lại #bCapOne: cùng 1 handler, cùng CAP.shots + tải PNG. -->
+          <button type="button" id="bCapQuick" class="capquick" title="Chụp frame hiện tại (như nút trong tab 5 · Kiểm thử)" onclick="document.getElementById('bCapOne').click()">📷 Chụp frame</button>
+          <label><input type="checkbox" id="vMesh" checked>Mesh</label><label><input type="checkbox" id="vSkel" checked>Xương</label>
+          <label><input type="checkbox" id="vLm" checked>Điểm mocap</label><label><input type="checkbox" id="vGrid" checked>Lưới</label>
+          <label><input type="checkbox" id="vXray">X-quang</label><label><input type="checkbox" id="vVid">Video</label>
+          <label><input type="checkbox" id="vFollow" checked>Bám theo</label><label><input type="checkbox" id="vWire">Khung dây</label><label><input type="checkbox" id="vHeat">Weight</label>
+        </div>
+        <div class="modes" id="modes">
+          <button data-m="view" class="on" title="Xem / chọn (V)">👁 Xem</button><button data-m="fk" title="FK: xoay xương (R)">⟳ FK</button><button data-m="ik" title="IK: kéo đầu chi (G)">✥ IK</button>
+          <button data-m="root" title="Dời gốc / hông (T)">⇕ Gốc</button><button data-m="bone" title="Chỉnh vị trí khớp lúc nghỉ (B)">🦴 Khớp</button><button data-m="paint" title="Cọ vẽ weight (P)">🖌 Cọ</button><button data-m="shape" title="Sửa hình điều khiển (H)">◇ Hình</button><button data-m="ctrl" title="Xương CTRL: chạm hình để chọn, kéo để dời xương tương ứng (C)">◎ CTRL</button><button data-m="ikpole" title="Kéo pole: chạm chấm cực để kéo, giải lại IK 2 xương">🎯 Pole</button>
+          <span class="sep"></span><button id="bUndoV" title="Hoàn tác (Ctrl+Z)">↶</button><button id="bRedoV" title="Làm lại (Ctrl+Y)">↷</button>
+        </div>
+        <div class="camv" id="camv"><button data-v="front">Trước</button><button data-v="back">Sau</button><button data-v="left">Trái</button><button data-v="right">Phải</button><button data-v="top">Trên</button><button data-v="persp">3D</button><button data-v="ortho">Ortho</button><button data-v="sel">Chọn ⌖</button></div>
+        <div id="brush"></div><div id="modeHint"></div>
+        <div class="legend" id="legend">Kéo: xoay · 2 ngón / chuột phải / Shift: trượt · lăn / véo: thu phóng · nháy đúp: căn khung</div>
+      </div>
+      <div class="vidbox"><video id="vid" playsinline muted></video><canvas id="ov2d"></canvas></div>
+    </div>
+  </section>
+  <aside>
+    <div class="tabs" id="tabs">
+      <button data-t="src" class="on">1 · Nguồn</button><button data-t="rig">2 · Rig đích</button><button data-t="solve">3 · Giải &amp; lọc</button>
+      <button data-t="exp">4 · Xuất</button><button data-t="test">5 · Kiểm thử</button><button data-t="bone">6 · Xương</button><button data-t="skin">7 · Da &amp; weight</button><button data-t="pose">8 · IK / FK</button><button data-t="def">9 · Định nghĩa · Hình · Remap</button><button data-t="adv">10 · Nâng cao · Auto-Rig</button><button data-t="help">Hướng dẫn</button><button data-t="carongio">★ Nhập / Xuất</button><button data-t="accurig">AccuRIG</button><button data-t="cascadeur">Cascadeur</button><button data-t="physics">Vật lý</button><button data-t="ai">AI Assistant</button><button data-t="qastudio">QA Studio</button>
+    </div>
+    <div class="pane on" id="p-src">
+      <h3>Video → điểm khớp (MediaPipe Pose)</h3>
+      <label class="file">🎬 Chọn video (mp4, mov, webm)…<input type="file" id="fVideo" accept="video/*" hidden></label>
+      <div class="row"><label>Lấy mẫu</label><select id="sFps"><option>15</option><option>24</option><option selected>30</option><option>60</option></select><span class="mono">frame/giây</span></div>
+      <div class="row"><label>Đoạn (giây)</label><input type="number" id="sT0" value="0" step="0.1" min="0"><span class="mono">→</span><input type="number" id="sT1" value="0" step="0.1" min="0" title="0 = hết video"></div>
+      <div class="row"><label>Mô hình</label><select id="sModel"><option value="lite">lite (nhanh, điện thoại)</option><option value="full" selected>full (cân bằng)</option><option value="heavy">heavy (chính xác nhất)</option></select></div>
+      <div class="row"><label>Tăng tốc</label><select id="sDel"><option>GPU</option><option>CPU</option></select><label style="min-width:auto"><input type="checkbox" id="sMirror"> Video lật gương (selfie)</label></div>
+      <div class="row"><label>Mô hình riêng</label><input type="file" id="fTask" accept=".task" style="flex:1"></div>
+      <div class="row"><button class="btn" id="bRun" disabled>Phân tích video</button><button class="btn sec" id="bStop" disabled>Dừng</button></div>
+      <div class="prog"><i id="prog"></i></div>
+      <h3>Camera trực tiếp</h3>
+      <div class="row"><button class="btn sec" id="bCam">Bật camera</button><label>Ghi</label><input type="number" id="camSec" value="6" min="1" max="60" style="max-width:70px"><span class="mono">giây</span><button class="btn" id="bRec" disabled>Ghi (đếm 3 s)</button></div>
+      <h3>Chuyển động mẫu (không cần video)</h3>
+      <div class="row"><select id="sDemo"><option value="walk">Đi bộ</option><option value="squat">Ngồi xổm</option><option value="jump">Nhảy</option><option value="wave">Vẫy tay</option><option value="kick">Đá</option><option value="turn">Xoay người</option></select><button class="btn sec" id="bDemo">Tạo mẫu</button></div>
+      <h3>Animation có sẵn → retarget</h3>
+      <label class="file">📂 BVH / FBX / GLB có animation (ví dụ CMU, live-clip.bvh, Mixamo FBX)…<input type="file" id="fAnim" accept=".bvh,.fbx,.glb" hidden></label>
+      <div class="row" id="animPick" style="display:none"><label>Clip</label><select id="sAnimClip"></select><button class="btn sec" id="bUseAnim">Dùng làm nguồn</button></div>
+      <h3>Điểm khớp đã lưu</h3>
+      <div class="row"><button class="btn sec" id="bLmSave" disabled>Lưu điểm khớp (.json)</button><label class="btn sec" style="cursor:pointer">Mở .json<input type="file" id="fLm" accept=".json" hidden></label></div>
+      <div class="note" id="srcInfo">Chưa có dữ liệu. Chọn video, bật camera, tạo mẫu hoặc mở animation có sẵn.</div>
+    </div>
+    <div class="pane" id="p-rig">
+      <h3>Khung xương dựng sẵn</h3>
+      <div class="row"><label>Bộ tên</label><select id="sPreset"></select></div>
+      <div class="row"><label>Chiều cao (m)</label><input type="number" id="sHeight" value="1.78" step="0.01" min="0.3" max="3"></div>
+      <div class="row"><button class="btn sec" id="bBuiltin">Dùng khung dựng sẵn + ma-nơ-canh</button></div>
+      <h3>Hoặc model đã rig của bạn</h3>
+      <label class="file">🧍 Model GLB / FBX (Mixamo, Tripo, Blender, Unreal…)<input type="file" id="fModel" accept=".glb,.fbx" hidden></label>
+      <div class="note" id="rigInfo"></div>
+      <table class="roles" id="roleTable"></table>
+    </div>
+    <div class="pane" id="p-solve">
+      <h3>Làm sạch điểm khớp</h3>
+      <div class="row"><label>Ngưỡng nhìn thấy</label><input type="range" id="cVis" min="0" max="0.9" step="0.05" value="0.35"><span class="mono" id="cVisV">0.35</span></div>
+      <div class="row"><label>Lọc ngoại lai</label><input type="range" id="cHam" min="0" max="8" step="1" value="3"><span class="mono" id="cHamV">±3 frame</span></div>
+      <div class="row"><label>One-Euro f<sub>min</sub></label><input type="range" id="cMin" min="0.2" max="6" step="0.1" value="1.5"><span class="mono" id="cMinV">1.5 Hz</span></div>
+      <div class="row"><label>One-Euro β</label><input type="range" id="cBeta" min="0" max="3" step="0.05" value="0.4"><span class="mono" id="cBetaV">0.40</span></div>
+      <div class="row"><label>Làm mượt xoay</label><input type="range" id="cSig" min="0" max="4" step="0.25" value="0.75"><span class="mono" id="cSigV">σ 0.75</span></div>
+      <h3>Giải xương</h3>
+      <div class="row"><label>Root motion</label><select id="oRoot"><option value="feet" selected>Theo chân trụ (không trượt)</option><option value="image">Theo vị trí trong ảnh</option><option value="inplace">Tại chỗ</option><option value="source">Theo animation nguồn</option></select></div>
+      <div class="row"><label><input type="checkbox" id="oLock" checked> Khoá chân khi chạm đất (IK)</label></div>
+      <div class="row"><label><input type="checkbox" id="oJump" checked> Nhận biết nhảy (từ ảnh)</label></div>
+      <div class="row"><label><input type="checkbox" id="oHands" checked> Xoay bàn tay theo ngón trỏ/út</label></div>
+      <div class="row"><label><input type="checkbox" id="oHead" checked> Xoay đầu theo mặt/tai</label></div>
+      <div class="row"><label><input type="checkbox" id="oFront" checked> Quay nhân vật nhìn thẳng (+Z) lúc bắt đầu</label></div>
+      <div class="row"><label><input type="checkbox" id="oLoop"> Làm clip lặp</label><input type="number" id="oLoopB" value="0.25" step="0.05" min="0.05" max="2" style="max-width:80px"><span class="mono">giây pha</span></div>
+      <div class="row"><label>FPS xuất</label><select id="oFps"><option>24</option><option selected>30</option><option>60</option></select></div>
+      <div class="row"><label>Cắt (giây)</label><input type="number" id="oT0" value="0" step="0.1" min="0"><span class="mono">→</span><input type="number" id="oT1" value="0" step="0.1" min="0" title="0 = hết"></div>
+      <div class="row"><label>Tên clip</label><input type="text" id="oName" value="Mocap"></div>
+      <div class="row"><button class="btn" id="bSolve" disabled>Giải lại</button><button class="btn sec" id="bAddClip" disabled>+ Thêm vào danh sách clip</button></div>
+      <h3>Danh sách clip (xuất chung 1 file)</h3>
+      <div class="cliplist" id="clipList"><div class="note">Chưa có clip. Giải xong bấm “Thêm vào danh sách clip”.</div></div>
+      <h3>Chất lượng clip hiện tại</h3>
+      <table id="qTable"></table>
+    </div>
+    <div class="pane" id="p-exp">
+      <h3>Tên file</h3>
+      <div class="row"><input type="text" id="eName" value="mocap"></div>
+      <h3>BVH</h3>
+      <div class="row"><label>Tên xương</label><select id="eBvhNames"><option value="target">Giữ tên của rig đích</option></select></div>
+      <div class="row"><label>Đơn vị</label><select id="eBvhUnit"><option value="100" selected>cm (Blender, MotionBuilder, Mixamo)</option><option value="1">m</option><option value="39.3701">inch (CMU)</option></select></div>
+      <div class="row"><button class="btn" id="bBvh" disabled>Tải .bvh</button></div>
+      <h3>GLB</h3>
+      <div class="row"><label><input type="checkbox" id="eGlbAll" checked> Mọi clip trong danh sách</label></div>
+      <div class="row"><label><input type="checkbox" id="eGlbKeep" checked> Giữ nguyên model GLB gốc (vật liệu PBR…), chỉ thay animation</label></div>
+      <div class="row"><button class="btn" id="bGlb" disabled>Tải .glb</button></div>
+      <h3>FBX (nhị phân 7.4)</h3>
+      <div class="row"><label><input type="checkbox" id="eFbxMesh" checked> Kèm mesh + skin + texture</label><label><input type="checkbox" id="eFbxAll" checked> Mọi clip</label></div>
+      <div class="row"><button class="btn" id="bFbx" disabled>Tải .fbx</button></div>
+      <h3>Xuất cả 3 + xem lại + kiểm thử</h3>
+      <div class="row"><button class="btn ok" id="bAll" disabled>Xuất BVH + GLB + FBX, đọc lại &amp; kiểm thử</button></div>
+      <div class="row"><label><input type="checkbox" id="pvGlb" checked> Xem GLB đã xuất</label><label><input type="checkbox" id="pvFbx" checked> FBX</label><label><input type="checkbox" id="pvBvh" checked> BVH</label></div>
+      <div class="note">Bản xem lại được dựng <b>từ chính byte của file vừa xuất</b> (đọc lại bằng bộ đọc GLB/FBX/BVH của trang), đặt cạnh nhân vật gốc: GLB xanh lá · FBX cam · BVH tím. Lệch nhau = file sai.</div>
+      <div id="expResult"></div>
+      <h3>Dùng ở đâu</h3>
+      <div class="note"><b>Blender</b>: File → Import → FBX / glTF / Motion Capture (.bvh), BVH chọn tỉ lệ 0.01 nếu xuất cm.<br><b>Unity</b>: kéo FBX vào, Rig → Humanoid. <b>Unreal</b>: Import FBX, chọn Skeleton có sẵn nếu tên xương trùng.<br><b>Mixamo</b>: chỉ nhận <i>nhân vật</i> (FBX/OBJ) để tự rig, không nhận file chuyển động; dùng bộ tên Mixamo để áp clip này lên nhân vật Mixamo trong Blender/Unity.<br><b>Tripo</b>: rig của Tripo dùng tên mixamorig: — chọn bộ “Tripo” hoặc mở chính GLB/FBX Tripo ở tab Rig đích.</div>
+    </div>
+    <div class="pane" id="p-test">
+      <!-- Đội L (v8): nhóm chụp frame đưa lên ĐẦU pane test (trước đây nằm cuối pane,
+           sau bảng kiểm thử dài — mở tab 5 chỉ thấy "Chạy toàn bộ kiểm thử", phải cuộn
+           pane mới tới nút chụp). Nội dung + id giữ nguyên, chỉ đổi thứ tự. -->
+      <h3>Chụp frame · kiểm thử hình ảnh</h3>
+      <div class="row"><label>Góc chụp</label><select id="capView"><option value="">Như viewport</option><option value="front">Trước</option><option value="left">Bên</option><option value="top">Trên</option><option value="back">Sau</option></select><label>Số frame</label><input type="number" id="capN" value="12" min="2" max="64" style="max-width:70px"></div>
+      <div class="btns"><button class="btn sec" id="bCapOne">📷 Chụp frame hiện tại</button><button class="btn sec" id="bCapSheet">Bảng frame (contact sheet)</button><button class="btn" id="bCapTest">Kiểm thử hình: GLB / FBX / BVH vs gốc</button><button class="btn sec" id="bCapClear">🗑 Xoá hết ảnh</button></div>
+      <div class="gallery" id="capGal"></div>
+      <h3>Bộ kiểm thử</h3>
+      <div class="row"><button class="btn" id="bTests">Chạy toàn bộ kiểm thử</button><button class="btn sec" id="bTestJson" disabled>Tải báo cáo .json</button></div>
+      <div class="prog"><i id="tprog"></i></div>
+      <div class="score" id="tScore"></div>
+      <div class="row"><label>Lọc</label><select id="tFilter"><option value="">Tất cả</option><option value="A">A · Toán</option><option value="B">B · Khứ hồi file</option><option value="C">C · Cấu trúc file</option><option value="D">D · Độ chính xác bộ giải</option><option value="E">E · Làm sạch / khoá chân</option><option value="F">F · Bộ tên rig</option><option value="G">G · Clip / file đã xuất</option><option value="H">H · Dựng xương / chibi</option><option value="I">I · Gắn da &amp; weight</option><option value="J">J · IK / FK</option><option value="K">K · Định nghĩa · Hình · Remap</option><option value="L">L · IK/FK mở rộng</option><option value="M">M · Ảnh chụp frame</option><option value="N">N · Nâng cao / Auto-Rig</option><option value="O">O · Tay hòa thượng</option><option value="P">P · Gắn da / bộ phận</option><option value="X">X · Chụp frame</option><option value="AC">AC · Hồi quy clip Run</option><option value="Q">Q · Kiểm tra Rig 3DLabTools</option><option value="R">R · BVH Export</option><option value="S">S · IK/FK mở rộng</option><option value="T">T · Mocap video</option><option value="U">U · Viewport</option><option value="V">V · Rig trên viewport</option><option value="W">W · Import GLB/FBX</option><option value="Y">Y · Mobile panels</option><option value="Z">Z · Kiểu tay</option><option value="AA">AA · Sửa lỗi Auto-Rig Gen AI</option><option value="AB">AB · Sửa lỗi hòa thượng</option><option value="AD">AD · Auto Gen IK/FK</option><option value="AE">AE · Công thức chibi</option><option value="AF">AF · Rig Controls</option><option value="AG">AG · Skeleton</option><option value="AH">AH · IK/FK mở rộng tiếp</option><option value="AI">AI · Skeleton Auto Gen AI</option><option value="!">Chỉ WARN + FAIL</option></select></div>
+      <table id="tTable"></table>
+</div>
+    <div class="pane" id="p-bone">
+      <details class="sec" open><summary>Tạo xương theo tỉ lệ (chibi · thấp lùn · người thường)</summary><div>
+        <div class="row"><label>Kiểu tỉ lệ</label><select id="bKind"></select></div>
+        <div class="row"><label>Bộ tên xương</label><select id="bNames"></select></div>
+        <div class="rng" data-r="bH|Chiều cao (m)|0.2|3|0.01|1"></div>
+        <div class="rng" data-r="bHeads|Số đầu (cao/đầu)|1.3|9|0.05|7.5"></div>
+        <div class="rng" data-r="bHead|Cỡ đầu ×|0.5|1.8|0.01|1"></div>
+        <div class="rng" data-r="bLeg|Chân dài ×|0.5|1.6|0.01|1"></div>
+        <div class="rng" data-r="bArm|Tay dài ×|0.5|1.6|0.01|1"></div>
+        <div class="rng" data-r="bSh|Vai rộng ×|0.5|2|0.01|1"></div>
+        <div class="rng" data-r="bHip|Hông rộng ×|0.5|2|0.01|1"></div>
+        <div class="rng" data-r="bNeck|Cổ dài ×|0.1|3|0.01|1"></div>
+        <div class="rng" data-r="bHand|Bàn tay ×|0.5|2|0.01|1"></div>
+        <div class="rng" data-r="bFoot|Bàn chân ×|0.5|2|0.01|1"></div>
+        <div class="rng" data-r="bAngle|Góc tay (0=T, 45=A)|-10|75|1|0"></div>
+        <div class="rng" data-r="bLimb|Độ mập chi (mesh)|0.4|3|0.01|1"></div>
+        <div class="rng" data-r="bBelly|Bụng / thân ×|0.5|2.2|0.01|1"></div>
+        <div class="rng" data-r="bTail|Đuôi (số xương)|0|10|1|0"></div>
+        <div class="rng" data-r="bHair|Tóc đuôi ngựa (xương)|0|8|1|0"></div>
+        <div class="row"><label><input type="checkbox" id="bFingers"> 5 ngón × 3 đốt</label><label><input type="checkbox" id="bEars"> Tai (thú / elf)</label></div>
+        <div class="row"><label><input type="checkbox" id="bMesh" checked> Kèm thân ma-nơ-canh + tự gắn da</label><label><input type="checkbox" id="bLive" checked> Cập nhật trực tiếp</label></div>
+        <div class="btns"><button class="btn" id="bBuild">Tạo xương → rig đích</button><button class="btn sec" id="bKindReset">Về mặc định của kiểu</button></div>
+        <div class="note" id="bInfo">Chọn kiểu tỉ lệ rồi bấm “Tạo xương”. Chibi 2–3 đầu: đầu to, chân ngắn, tay ngắn; Dwarf: thấp, vai và hông rộng.</div>
+      </div></details>
+      <details class="sec" open><summary>Khớp xương vào mesh chưa rig (tự đo)</summary><div>
+        <label class="file">📦 Mở mesh GLB / FBX / OBJ<input type="file" id="fMesh" accept=".glb,.gltf,.fbx,.obj" hidden></label>
+        <div class="row"><label>Mặt nhìn về</label><select id="mYaw"><option value="0">+Z (glTF / Tripo)</option><option value="180">−Z</option><option value="90">+X</option><option value="-90">−X</option></select></div>
+        <div class="row"><label><input type="checkbox" id="mBind" checked> Gắn da ngay sau khi tạo xương</label></div>
+        <div class="btns"><button class="btn" id="bFit" disabled>Đo mesh &amp; tạo xương khớp</button><button class="btn sec" id="bFitShow" disabled>Xem lại mesh gốc</button></div>
+        <div class="note" id="fitInfo">Mesh nên đứng thẳng (T-pose hoặc A-pose), chân chạm đất. Bộ đo lấy mẫu bề mặt theo diện tích tam giác, tìm đáy chậu (khe giữa 2 chân), vai, góc tay, cổ, đỉnh đầu → suy ra số “đầu” và tỉ lệ (kể cả chibi).</div>
+      </div></details>
+      <details class="sec" open><summary>Chỉnh vị trí khớp lúc nghỉ</summary><div>
+        <div class="note">Chọn chế độ <b>🦴 Khớp</b> trên viewport rồi kéo khớp. Da không đổi (cập nhật bind matrix); bấm “Gắn lại da” để tính lại weight theo xương mới.</div>
+        <div class="row"><label><input type="checkbox" id="eMirror" checked> Đối xứng trái ↔ phải</label><label><input type="checkbox" id="eKids"> Kéo theo xương con</label></div>
+        <div class="row"><label><input type="checkbox" id="eAxisLock"> Chỉ kéo theo trục dọc (Y)</label></div>
+        <div class="btns"><button class="btn sec" id="bRestUndo">↶ Hoàn tác vị trí khớp</button><button class="btn" id="bRebind">Gắn lại da theo xương mới</button></div>
+      </div></details>
+      <details class="sec"><summary>Danh sách xương</summary><div><div class="bonelist" id="boneList"></div><div class="note" id="boneSum"></div></div></details>
+    </div>
+    <div class="pane" id="p-skin">
+      <details class="sec" open><summary>Gắn da vào xương (skin binding)</summary><div>
+        <div class="row"><label>Phương pháp</label><select id="wMethod"><option value="heat">Nhiệt / khuếch tán (khuyên dùng)</option><option value="envelope">Bao (envelope) theo khoảng cách</option><option value="rigid">Cứng — mỗi đỉnh 1 xương</option></select></div>
+        <div class="rng" data-r="wPow|Độ sắc ranh giới|1|10|0.5|4"></div>
+        <div class="rng" data-r="wIter|Lượt khuếch tán|0|40|1|8"></div>
+        <div class="rng" data-r="wMax|Tối đa xương / đỉnh|1|4|1|4"></div>
+        <div class="rng" data-r="wThr|Bỏ weight nhỏ hơn|0|0.2|0.005|0.02"></div>
+        <div class="row"><label><input type="checkbox" id="wSide" checked> Tách trái / phải</label><label><input type="checkbox" id="wHeadHard" checked> Đầu cứng (chibi)</label></div>
+        <div class="row"><label><input type="checkbox" id="wEnds" checked> Bỏ xương đầu mút</label><label><input type="checkbox" id="wWeld" checked> Gộp đỉnh trùng (đường may UV)</label></div>
+        <button class="btn big ok" id="bBind">🦴 Gắn da vào xương — tự tính weight</button>
+        <div class="note" id="bindInfo">Áp dụng cho mesh của rig đích hiện tại (ma-nơ-canh, model đã rig cần rig lại, hoặc mesh vừa khớp xương).</div>
+        <div class="row"><label>Phương pháp Auto Gen</label><select id="agwMethod"><option value="heat">Nhiệt / khuếch tán (khuyên dùng)</option><option value="envelope">Bao (envelope) theo khoảng cách</option></select><label><input type="checkbox" id="agwMirror" checked> Gương trái ↔ phải</label></div>
+        <div class="row"><label>Làm mượt thêm sau bind</label><select id="agwSmooth"><option value="0">Không</option><option value="2" selected>2 lượt</option><option value="4">4 lượt</option></select></div>
+        <button class="btn big ok" id="bAutoWeight">✨ Auto Gen Weight</button>
+        <div class="row"><button class="btn sec" id="agwHeat">Xem heatmap trước/sau</button><button class="btn sec" id="agwLeak">Chạy kiểm tra rò weight</button><button class="btn sec" id="agwCancel" disabled>Huỷ</button></div>
+        <div class="note" id="agwProg"></div>
+        <div class="note" id="agwOut">Auto Gen Weight: bind (heat/envelope) → làm mượt thêm → gương trái↔phải → chuẩn hoá tổng = 1. Dùng được cho nhân vật vừa import lẫn vừa Auto Gen Skeleton. Sau khi gen, chỉnh tay tiếp bằng cọ 🖌 Cọ vẽ weight đã có (chế độ Cọ trên viewport) — không cần cọ mới.</div>
+        <div id="agwShots"></div>
+        <div class="note" id="agwLeakOut"></div>
+      </div></details>
+      <details class="sec" open><summary>Xem &amp; vẽ weight</summary><div>
+        <div class="row"><label><input type="checkbox" id="wHeat"> Bản đồ nhiệt weight</label></div>
+        <div class="row"><label>Xương</label><select id="wBone"></select></div>
+        <div class="row"><label>Cọ</label><select id="wPMode"><option value="add">Thêm</option><option value="sub">Bớt</option><option value="smooth">Làm mượt</option><option value="set">Đặt giá trị</option></select></div>
+        <div class="rng" data-r="wRad|Bán kính cọ (px)|5|160|1|40"></div>
+        <div class="rng" data-r="wStr|Lực cọ|0.01|1|0.01|0.25"></div>
+        <div class="rng" data-r="wVal|Giá trị (Đặt)|0|1|0.01|1"></div>
+        <div class="row"><label><input type="checkbox" id="wPSym" checked> Vẽ đối xứng</label><label><input type="checkbox" id="wPFront" checked> Chỉ mặt trước</label></div>
+        <div class="note">Chọn <b>🖌 Cọ</b> trên viewport rồi tô lên mesh. Đổi xương: chạm khớp ở chế độ 👁 Xem, hoặc chọn trong danh sách.</div>
+      </div></details>
+      <details class="sec" open><summary>Công cụ weight</summary><div>
+        <div class="rng" data-r="wSmIt|Lượt làm mượt|1|30|1|4"></div>
+        <div class="btns"><button class="btn sec" id="bWSmooth">Làm mượt tất cả</button><button class="btn sec" id="bWSmoothB">Làm mượt xương chọn</button><button class="btn sec" id="bWNorm">Chuẩn hoá</button></div>
+        <div class="btns"><button class="btn sec" id="bWMirL">Đối xứng trái → phải</button><button class="btn sec" id="bWMirR">phải → trái</button><button class="btn sec" id="bWDis">Bỏ xương chọn → dồn cho cha</button><button class="btn sec" id="bWUndo">↶ Hoàn tác weight</button></div>
+      </div></details>
+      <details class="sec" open><summary>Kiểm tra da</summary><div>
+        <div class="btns"><button class="btn sec" id="bWStats">Thống kê weight</button><button class="btn sec" id="bDeform">Thử uốn khuỷu/gối 90°</button><button class="btn" id="bROM">Clip ROM soi biến dạng</button></div>
+        <table id="wStats"></table>
+        <div class="btns"><button class="btn sec" id="bRigGlb">Tải GLB rig + da (chưa animation)</button><button class="btn sec" id="bRigFbx">Tải FBX rig + da</button></div>
+      </div></details>
+    </div>
+    <div class="pane" id="p-pose">
+      <details class="sec" open><summary>Bộ phận cơ thể · 5 vùng (đầu · thân · tay · chân · phụ kiện)</summary><div>
+        <div class="row"><label><input type="checkbox" id="ptColor"> Tô màu theo bộ phận</label><label><input type="checkbox" id="ptBox"> Hộp bao</label><label><input type="checkbox" id="ptLabel"> Nhãn</label></div>
+        <div id="ptChips" class="ptchips"></div>
+        <div class="row"><button id="ptAll">Hiện tất cả</button><button id="ptStats">Thống kê</button><button id="ptLeak">Kiểm tra rò weight</button><button id="ptFixLeak">Sửa rò weight</button></div>
+        <div class="row"><label>Gán xương đang chọn vào</label><select id="ptAssign"></select><label><input type="checkbox" id="ptKids" checked> cả xương con</label><button id="ptDoAssign">Gán</button></div>
+        <div class="row"><button id="ptExport">Xuất định nghĩa</button><label class="btn">Nhập định nghĩa<input type="file" id="ptImport" accept=".json" hidden></label><button id="ptReset">Tự phân lại</button></div>
+        <div class="note"><b>Animation theo bộ phận</b> — chọn vùng áp dụng:</div>
+        <div id="ptPick" class="row"></div>
+        <div class="row"><label>Clip nguồn B</label><select id="ptClipB"></select><button id="ptMix">Ghép: vùng chọn lấy từ B</button></div>
+        <div class="row"><button id="ptFreeze">Đóng băng (frame đầu)</button><button id="ptRest">Về tư thế nghỉ</button><label>×</label><input id="ptAmp" type="number" step="0.1" value="1.3" min="0" max="3"><button id="ptAmplify">Phóng đại biên độ</button></div>
+        <div class="row"><label>σ</label><input id="ptSig" type="number" step="0.1" value="1.5" min="0.3" max="6"><button id="ptSmooth">Làm mượt vùng</button><button id="ptMirArm">Tay trái → phải (lệch ½ nhịp)</button><button id="ptMirLeg">Chân trái → phải (lệch ½ nhịp)</button></div>
+        <div class="row"><button id="ptAct">Độ hoạt động từng bộ phận</button></div>
+        <div class="note" id="ptOut">Xương được chia theo vai trò → lan xuống xương con → theo tên (tai, tóc, đuôi, cánh, vũ khí, tràng hạt, vạt áo…) → theo vị trí cho rig lạ. Đỉnh mesh thuộc bộ phận có tổng weight lớn nhất.</div>
+      </div></details>
+      <details class="sec" open><summary>Sửa tay (đo theo rigclaude · hòa thượng chuẩn)</summary><div>
+        <div class="row"><button id="bArmMonk">Mở hòa thượng chuẩn</button><button id="bArmMeasure">Đo tay</button></div>
+        <div class="row"><label>Khuỷu (% tay)</label><input id="armRatio" type="number" min="35" max="65" step="1" value="50"><label>Khuỷu gập tối thiểu °</label><input id="armMinBend" type="number" min="0" max="40" step="1" value="8"></div>
+        <div class="row"><label>Làm mượt σ</label><input id="armSmooth" type="number" min="0" max="4" step="0.1" value="1.2"><label>Cổ tay trễ</label><input id="armLag" type="number" min="0" max="0.9" step="0.05" value="0.35"></div>
+        <div class="row"><label><input type="checkbox" id="armElbow" checked> Dời khuỷu + gắn lại da tay</label><label><input type="checkbox" id="armCollide" checked> Đẩy tay khỏi thân</label></div>
+        <div class="row"><button id="bArmFix" class="pri">Sửa tay (rig + mọi clip)</button><button id="bArmSwing">Vung tay theo chân (clip này)</button><button id="bArmShots">Chụp trước / sau</button></div>
+        <div class="note" id="armOut">Đo: quãng đi, rung (hiệu cấp 2), xoắn cổ tay, gập khuỷu θ / bẻ ngang φ, vung vai, xuyên thân (capsule), trễ tay–vai. Ngưỡng giống rigclaude_test.py.</div>
+      </div></details>
+      <details class="sec" open><summary>Xương đang chọn · FK</summary><div>
+        <div class="row"><label>Xương</label><select id="pBone"></select></div>
+        <div class="kv" id="pBoneInfo"></div>
+        <div class="rng" data-r="pRX|Xoay X (°)|-180|180|0.5|0"></div>
+        <div class="rng" data-r="pRY|Xoay Y (°)|-180|180|0.5|0"></div>
+        <div class="rng" data-r="pRZ|Xoay Z (°)|-180|180|0.5|0"></div>
+        <div class="row"><label>Vòng xoay theo trục</label><select id="pAxisSpace"><option value="local">Cục bộ của xương</option><option value="world">Thế giới</option><option value="view">Chỉ trục nhìn</option></select></div>
+        <div class="btns"><button class="btn sec" id="bPResetBone">Xương về nghỉ</button><button class="btn sec" id="bPResetChain">Cả nhánh về nghỉ</button><button class="btn sec" id="bPSelParent">↑ Cha</button><button class="btn sec" id="bPSelChild">↓ Con</button><button class="btn sec" id="bPSelMirror">⇄ Đối xứng</button></div>
+      </div></details>
+      <details class="sec" open><summary>IK · kéo đầu chi</summary><div>
+        <div class="row"><label>Bộ giải chuỗi</label><select id="pSolver"><option value="auto">Tự động (2 xương cho tay/chân)</option><option value="fabrik">FABRIK</option><option value="ccd">CCD</option></select></div>
+        <div class="rng" data-r="pChain|Độ dài chuỗi (xương)|1|10|1|3"></div>
+        <div class="rng" data-r="pTwist|Xoắn mặt phẳng gập (°)|-180|180|1|0"></div>
+        <div class="row"><label><input type="checkbox" id="pKeepEnd" checked> Giữ hướng bàn tay / chân</label><label><input type="checkbox" id="pPole" checked> Hiện tay nắm cực (khuỷu/gối)</label></div>
+        <div class="note">Chế độ <b>✥ IK</b>: kéo tay nắm cam (đầu chi) hoặc tím (cực khuỷu/gối); kéo bất kỳ khớp nào khác → FABRIK/CCD trên chuỗi cha có độ dài ở trên. <b>⇕ Gốc</b>: kéo dời hông.</div>
+      </div></details>
+      <details class="sec" open><summary>Phạm vi áp dụng chỉnh sửa</summary><div>
+        <div class="row"><label>Áp dụng</label><select id="pRange"><option value="frame">Chỉ frame này (key)</option><option value="soft">Frame này + pha mềm ±N</option><option value="all">Cả clip (lớp bù)</option></select></div>
+        <div class="rng" data-r="pRad|N frame pha mềm|1|90|1|8"></div>
+        <div class="note">Sửa trực tiếp trên clip đang phát (mocap đã giải hoặc clip tư thế). Đổi tuỳ chọn ở tab 3 sẽ giải lại và thay clip — bấm “Thêm clip” trước để giữ bản đã sửa.</div>
+        <div class="row"><label>Tạo clip tư thế</label><input type="number" id="pFrames" value="60" min="1" max="2000" step="1"><button class="btn sec" id="bPNew">Clip mới (tư thế nghỉ)</button></div>
+      </div></details>
+      <details class="sec" open><summary>Lớp IK sống · trộn FK ↔ IK</summary><div>
+        <table class="iktab" id="ikTable"></table>
+        <div class="btns"><button class="btn sec" id="bIKSnap">Ghim đích mọi chuỗi bật theo frame này</button><button class="btn" id="bIKBake">Nướng IK → FK (cả clip)</button><button class="btn sec" id="bIKOff">Tắt hết</button></div>
+        <div class="note">Bật IK cho chuỗi → đích bị ghim trong không gian thế giới suốt clip (vd. ghim chân chống trượt, ghim tay lên bàn). Thanh trượt = trộn FK (0) ↔ IK (1). Xuất file sẽ tự nướng IK vào FK.</div>
+      </div></details>
+      <details class="sec" open><summary>Công cụ tư thế</summary><div>
+        <div class="btns"><button class="btn sec" id="bPUndo">↶ Hoàn tác</button><button class="btn sec" id="bPRedo">↷ Làm lại</button><button class="btn sec" id="bPCopy">Chép tư thế</button><button class="btn sec" id="bPPaste">Dán tư thế</button></div>
+        <div class="btns"><button class="btn sec" id="bPMirror">Lật gương tư thế</button><button class="btn sec" id="bPL2R">Chép trái → phải</button><button class="btn sec" id="bPR2L">Chép phải → trái</button><button class="btn sec" id="bPReset">Cả người về nghỉ</button></div>
+        <div class="btns"><button class="btn sec" id="bPKeyAll">Ghi key mọi xương</button><button class="btn sec" id="bPSmooth">Làm mượt clip quanh frame</button></div>
+      </div></details>
+      <details class="sec" open><summary>Giới hạn khớp</summary><div>
+        <div class="row"><label><input type="checkbox" id="lOn"> Áp giới hạn khi kéo FK / IK</label></div>
+        <div class="kv" id="lCur"></div>
+        <div class="rng" data-r="lXmin|Gập min (X°)|-180|180|1|-30"></div><div class="rng" data-r="lXmax|Gập max (X°)|-180|180|1|45"></div>
+        <div class="rng" data-r="lYmin|Xoắn min (Y°)|-180|180|1|-35"></div><div class="rng" data-r="lYmax|Xoắn max (Y°)|-180|180|1|35"></div>
+        <div class="rng" data-r="lZmin|Nghiêng min (Z°)|-180|180|1|-30"></div><div class="rng" data-r="lZmax|Nghiêng max (Z°)|-180|180|1|30"></div>
+        <div class="btns"><button class="btn sec" id="bLSet">Đặt giới hạn cho xương chọn (+ đối xứng)</button><button class="btn sec" id="bLFree">Bỏ giới hạn xương chọn</button><button class="btn sec" id="bLReset">Về giới hạn người chuẩn</button></div>
+        <div class="btns"><button class="btn sec" id="bLCheck">Kiểm tra cả clip</button><button class="btn" id="bLClamp">Kẹp cả clip vào giới hạn</button></div>
+        <table id="lReport"></table>
+      </div></details>
+      <details class="sec" open><summary>Động lực phụ (đuôi · tóc · tai · tràng hạt · vạt áo)</summary><div>
+        <div class="note" id="dynInfo">Chuỗi tự nhận theo tên (tail, hair, ear, bead, skirt, cloth, cape, sleeve, ribbon…). Có thể thêm chuỗi từ xương đang chọn.</div>
+        <div class="rng" data-r="dStiff|Độ bám dáng|0.01|1|0.01|0.15"></div>
+        <div class="rng" data-r="dDamp|Giảm chấn|0|0.9|0.01|0.12"></div>
+        <div class="rng" data-r="dGrav|Trọng lực (H/s²)|0|10|0.1|1.5"></div>
+        <div class="btns"><button class="btn sec" id="bDynAdd">+ Chuỗi từ xương chọn</button><button class="btn sec" id="bDynClr">Xoá chuỗi thêm tay</button><button class="btn" id="bDynGo">Nướng động lực vào clip</button></div>
+      </div></details>
+      <details class="sec" open><summary>Trọng tâm &amp; thăng bằng</summary><div>
+        <div class="row"><label><input type="checkbox" id="cOn"> Hiện trọng tâm (COM) + vùng chống đỡ</label></div>
+        <div class="rng" data-r="cHead|Khối đầu × (chibi đầu to)|0.5|6|0.1|1"></div>
+        <div class="note" id="cInfo">—</div>
+      </div></details>
+      <details class="sec" open><summary>Thư viện tư thế</summary><div>
+        <div class="row"><label>Dựng sẵn</label><select id="plPreset"></select><button class="btn sec" id="bPlApply">Áp</button></div>
+        <div class="row"><label>Đã lưu</label><select id="plSaved"></select><button class="btn sec" id="bPlUse">Áp</button><button class="btn sec" id="bPlDel">Xoá</button></div>
+        <div class="row"><input type="text" id="plName" placeholder="Tên tư thế" style="flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px;color:var(--txt)"><button class="btn sec" id="bPlSave">Lưu tư thế frame này</button></div>
+        <div class="btns"><button class="btn sec" id="bPlExport">Xuất thư viện (.json)</button><label class="btn sec" style="cursor:pointer">Nhập thư viện…<input type="file" id="fPl" accept=".json" hidden></label></div>
+      </div></details>
+      <details class="sec" open><summary>Chuyển tiếp &amp; pha trộn</summary><div>
+        <div class="row"><label>Từ frame</label><input type="number" id="tA" value="0" min="0" step="1" style="max-width:80px"><label>đến</label><input type="number" id="tB" value="30" min="0" step="1" style="max-width:80px"><select id="tEase"><option value="smooth">Mượt</option><option value="linear">Đều</option><option value="in">Nhanh dần</option><option value="out">Chậm dần</option></select></div>
+        <div class="btns"><button class="btn sec" id="bTA">A = frame hiện tại</button><button class="btn sec" id="bTB">B = frame hiện tại</button><button class="btn" id="bTFill">Nội suy các frame giữa A → B</button></div>
+        <div class="rng" data-r="tMix|Pha A ↔ B vào frame này|0|1|0.01|0.5"></div>
+        <button class="btn sec" id="bTMix">Ghi tư thế pha vào frame hiện tại</button>
+      </div></details>
+      <details class="sec" open><summary>Hiển thị viewport</summary><div>
+        <div class="row"><label>Kiểu xương</label><select id="vBone"><option value="octa">Bát diện</option><option value="line">Đường</option></select></div>
+        <div class="row"><label><input type="checkbox" id="vAxes"> Trục xương</label><label><input type="checkbox" id="vDots" checked> Chấm khớp</label><label><input type="checkbox" id="vTrail"> Quỹ đạo xương chọn</label></div>
+        <div class="row"><label><input type="checkbox" id="vOnion"> Bóng ma (onion skin)</label><input type="number" id="vOnionStep" value="5" min="1" max="60" style="max-width:70px"><span class="mono">frame / bước</span></div>
+        <div class="note">Phím tắt: <span class="k">V</span> xem · <span class="k">R</span> FK · <span class="k">G</span> IK · <span class="k">T</span> gốc · <span class="k">B</span> khớp · <span class="k">P</span> cọ · <span class="k">F</span> căn vào xương chọn · <span class="k">M</span> lật gương · <span class="k">K</span> key · <span class="k">Ctrl+Z / Ctrl+Y</span> · <span class="k">1–6</span> góc nhìn · <span class="k">Del</span> xương về nghỉ</div>
+      </div></details>
+    </div>
+    <div id="constraints2Mount"></div>
+    <div class="pane" id="p-def">
+      <details class="sec" open><summary>Định nghĩa rig (vài cú chạm)</summary><div>
+        <div class="note">Chạm 1 ô vai trò → chạm khớp trong viewport (hoặc danh sách xương) để gán. Bật đối xứng: gán bên trái tự gán bên phải theo tên. Xanh = đã gán · đỏ = thiếu (bắt buộc) · xám = tuỳ chọn.</div>
+        <div class="bodymap" id="bodyMap"></div>
+        <div class="row"><label><input type="checkbox" id="dMirror" checked> Tự gán bên đối xứng</label><span class="pill" id="dArmed" style="display:none"></span></div>
+        <div class="btns"><button class="btn sec" id="bDefAuto">Tự nhận lại (theo tên)</button><button class="btn sec" id="bDefClear">Bỏ gán ô đang chọn</button><button class="btn" id="bDefCheck">Kiểm tra định nghĩa</button></div>
+        <div class="btns"><button class="btn sec" id="bDefSave">Lưu định nghĩa (.json)</button><label class="btn sec" style="cursor:pointer">Mở định nghĩa…<input type="file" id="fDef" accept=".json" hidden></label><button class="btn sec" id="bDefApply">Giải lại mocap theo định nghĩa</button></div>
+        <table id="defIssues"></table>
+      </div></details>
+      <details class="sec" open><summary>Hình điều khiển xương (bone shapes) · tự đối xứng</summary><div>
+        <div class="row"><label><input type="checkbox" id="sShow" checked> Hiện hình điều khiển</label><label><input type="checkbox" id="shMirror" checked> Tự động đối xứng</label></div>
+        <div class="row"><label>Xương</label><span class="mono" id="sBone">— chạm xương hoặc hình —</span></div>
+        <div class="row"><label>Kiểu hình</label><select id="sType"></select></div>
+        <div class="rng" data-r="sSize|Cỡ (× chiều cao)|0.003|0.4|0.001|0.05"></div>
+        <div class="rng" data-r="sAlong|Vị trí dọc xương|-0.5|1.5|0.01|0.5"></div>
+        <div class="rng" data-r="sOX|Lệch X|-0.3|0.3|0.002|0"></div>
+        <div class="rng" data-r="sOY|Lệch Y|-0.3|0.3|0.002|0"></div>
+        <div class="rng" data-r="sOZ|Lệch Z|-0.3|0.3|0.002|0"></div>
+        <div class="rng" data-r="sRX|Xoay X (°)|-180|180|1|0"></div>
+        <div class="rng" data-r="sRY|Xoay Y (°)|-180|180|1|0"></div>
+        <div class="rng" data-r="sRZ|Xoay Z (°)|-180|180|1|0"></div>
+        <div class="row"><label>Màu</label><input type="color" id="sColor" value="#40b3ff"><label><input type="checkbox" id="sHide"> Ẩn hình này</label></div>
+        <div class="btns"><button class="btn sec" id="bShAuto">Tạo lại hình tự động</button><button class="btn sec" id="bShMirL">Đối xứng tất cả trái → phải</button><button class="btn sec" id="bShMirR">phải → trái</button><button class="btn sec" id="bShBig">Tất cả ×1.2</button><button class="btn sec" id="bShSmall">Tất cả ×0.83</button></div>
+        <div class="note">Chế độ <b>◇ Hình</b> trên viewport: kéo ngang = đổi cỡ · Shift + kéo = dời hình · chạm hình = chọn xương. Hình lưu kèm định nghĩa rig (.json).</div>
+      </div></details>
+      <details class="sec" open><summary>Remap animation giữa các rig</summary><div>
+        <label class="file">📂 Nguồn: BVH / FBX / GLB có animation<input type="file" id="fRemap" accept=".bvh,.fbx,.glb" hidden></label>
+        <div class="btns"><button class="btn sec" id="bRmCur">Lấy rig + clip hiện tại làm nguồn</button></div>
+        <div class="row"><label>Clip nguồn</label><select id="rmClip"></select></div>
+        <div class="row"><label>Gốc (root)</label><select id="rmRoot"><option value="scale">Theo chiều cao hông</option><option value="inplace">Tại chỗ</option><option value="none">Không dời</option></select></div>
+        <div class="row"><label><input type="checkbox" id="rmAlign" checked> Căn hướng xương nghỉ (T ↔ A-pose)</label><label><input type="checkbox" id="rmMirror"> Lật gương</label></div>
+        <div class="btns"><button class="btn sec" id="bRmAuto">Tự ghép xương</button><button class="btn sec" id="bRmMirMap">Đảo trái/phải trong bảng</button><button class="btn sec" id="bRmSave">Lưu bảng (.json)</button><label class="btn sec" style="cursor:pointer">Mở bảng…<input type="file" id="fRmMap" accept=".json" hidden></label></div>
+        <button class="btn big ok" id="bRmGo" disabled>Remap → clip mới trên rig đích</button>
+        <div class="note" id="rmInfo">Chưa có nguồn.</div>
+        <div class="bonelist" id="rmTable" style="max-height:260px"></div>
+      </div></details>
+      <details class="sec" open><summary>Đổi tên xương rig đích</summary><div>
+        <div class="row"><label>Theo chuẩn</label><select id="rnPreset"></select></div>
+        <div class="btns"><button class="btn" id="bRename">Đổi tên theo định nghĩa</button><button class="btn sec" id="bStrip">Bỏ tiền tố (mixamorig: …)</button></div>
+        <div class="note" id="rnInfo">Đổi tên dựa trên định nghĩa rig (vai trò) + nhận dạng ngón tay / đuôi / tóc / tai; đuôi “_End” giữ cho xương mút.</div>
+      </div></details>
+    </div>
+    <div class="pane" id="p-adv">
+      <details class="sec" open><summary>Auto-Rig tự động (tối ưu thể tích, chạy offline)</summary><div>
+        <div class="note">Không phải mô hình AI tải từ mạng: thuật toán voxel hoá mesh → bản đồ độ sâu trong thân → thử mọi kiểu tỉ lệ × 4 hướng nhìn (chọn hướng + kiểu) → thấy rõ 2 chân thì đo trực tiếp, áo choàng / váy thì theo kiểu mẫu → (tuỳ chọn) tinh chỉnh 14 tham số → gắn da → thử uốn. Mở mesh ở tab 6 (“Mở mesh GLB/FBX/OBJ”) hoặc dùng mesh của rig đích.</div>
+        <div class="row"><label>Kiểu tỉ lệ</label><select id="arKind"><option value="">Tự chọn (thử tất cả)</option></select></div>
+        <div class="row"><label>Hướng nhìn</label><select id="arYaw"><option value="">Tự dò (4 hướng)</option><option value="0">+Z</option><option value="180">−Z</option><option value="90">+X</option><option value="-90">−X</option></select></div>
+        <div class="row"><label>Bộ tên</label><select id="arNames"></select><label><input type="checkbox" id="arFingers"> Ngón tay</label></div>
+        <div class="rng" data-r="arRes|Độ phân giải voxel|24|96|4|56"></div>
+        <div class="rng" data-r="arIt|Vòng tối ưu|1|16|1|6"></div>
+        <div class="row"><label><input type="checkbox" id="arRefine"> Tinh chỉnh thêm theo thể tích (thử nghiệm)</label></div>
+        <button class="btn big ok" id="bAutoRig">⚡ Auto-Rig: tạo xương + gắn da tự động</button>
+        <div class="note mono" id="arLog"></div>
+      </div></details>
+      <details class="sec" open><summary>Smart Rig · phân tích &amp; sửa tự động</summary><div>
+        <div class="btns"><button class="btn" id="bSmartScan">Quét rig đích</button><button class="btn ok" id="bSmartFix">Sửa tất cả lỗi</button><button class="btn sec" id="bSmartT">Tư thế nghỉ → T-pose</button><button class="btn sec" id="bSmartOrient">Chuẩn hoá trục xương</button></div>
+        <table id="smartTbl"></table>
+      </div></details>
+      <details class="sec" open><summary>Preset rig</summary><div>
+        <div class="row"><label>Preset</label><select id="rpSel"></select><button class="btn" id="bRpBuild">Dựng</button></div>
+        <div class="row"><label><input type="checkbox" id="rpMesh" checked> Kèm thân ma-nơ-canh + gắn da</label></div>
+        <div class="note" id="rpInfo"></div>
+        <div class="row"><input type="text" id="rpName" placeholder="Tên preset của bạn" style="flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px;color:var(--txt)"><button class="btn sec" id="bRpSave">Lưu cấu hình hiện tại</button></div>
+        <div class="btns"><button class="btn sec" id="bRpExport">Xuất preset (.json)</button><label class="btn sec" style="cursor:pointer">Nhập preset…<input type="file" id="fRp" accept=".json" hidden></label></div>
+      </div></details>
+      <details class="sec" open><summary>Module xương (lắp thêm vào rig đích)</summary><div>
+        <div class="row"><label>Module</label><select id="mdType"></select></div>
+        <div class="rng" data-r="mdCount|Số xương|1|12|1|4"></div>
+        <div class="rng" data-r="mdLen|Chiều dài (× chiều cao)|0.03|1.5|0.01|0.4"></div>
+        <div class="rng" data-r="mdChains|Số chuỗi (váy / áo choàng)|1|16|1|6"></div>
+        <div class="row"><label>Bên (đạo cụ)</label><select id="mdSide"><option value="R">Phải</option><option value="L">Trái</option></select><input type="text" id="mdName" placeholder="Tên chuỗi tuỳ ý" style="flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px;color:var(--txt)"></div>
+        <div class="row"><label><input type="checkbox" id="mdRebind" checked> Gắn lại da sau khi thêm</label></div>
+        <div class="btns"><button class="btn ok" id="bMdAdd">+ Thêm module</button><button class="btn sec" id="bMdDel">Xoá xương chọn (cả nhánh)</button></div>
+        <div class="note" id="mdInfo"></div>
+      </div></details>
+      <details class="sec" open><summary>Ràng buộc (constraints) · xem sống + nướng</summary><div>
+        <div class="row"><label>Loại</label><select id="csType"></select></div>
+        <div class="row"><label>Xương nguồn / đích</label><select id="csSrc"></select></div>
+        <div class="row"><label><input type="checkbox" id="csMirror"> Lật gương (chép xoay)</label></div>
+        <div class="note">Xương chịu ràng buộc = xương đang chọn. “Nhìn theo / chép vị trí” không chọn xương đích thì dùng điểm trước mặt nhân vật.</div>
+        <div class="btns"><button class="btn sec" id="bCsAdd">+ Thêm ràng buộc</button><button class="btn sec" id="bCsTwist">+ Ràng buộc xoắn cho xương xoắn</button><button class="btn sec" id="bCsFloor">+ Chân không xuyên sàn</button></div>
+        <table class="iktab" id="csTable"></table>
+        <div class="btns"><button class="btn" id="bCsBake">Nướng vào clip</button><button class="btn sec" id="bCsClear">Xoá hết</button></div>
+      </div></details>
+      <details class="sec" open><summary>Retarget hàng loạt + IK sau remap</summary><div>
+        <div class="note">Dùng nguồn &amp; bảng ghép ở tab 9. Remap tất cả clip nguồn sang rig đích, tuỳ chọn khoá chân bằng IK (tự phát hiện chạm đất) và kẹp giới hạn khớp.</div>
+        <div class="row"><label><input type="checkbox" id="rbLock" checked> Khoá chân sau remap</label><label><input type="checkbox" id="rbLimit"> Kẹp giới hạn khớp</label><label><input type="checkbox" id="rbFloor" checked> Không xuyên sàn</label></div>
+        <button class="btn ok" id="bRbGo">Remap tất cả clip → thêm vào danh sách clip</button>
+        <div class="note" id="rbInfo"></div>
+      </div></details>
+      <details class="sec" open><summary>IK: lăn bàn chân (gót / mũi)</summary><div>
+        <div class="rng" data-r="frL|Lăn chân trái (°)|-60|60|1|0"></div>
+        <div class="rng" data-r="frR|Lăn chân phải (°)|-60|60|1|0"></div>
+        <div class="note">Âm = xoay quanh gót (nhấc mũi), dương = nhón quanh mũi chân; chân giữ bằng IK 2 xương, áp vào frame hiện tại theo phạm vi ở tab 8.</div>
+        <button class="btn sec" id="bFrApply">Áp lăn chân vào frame này</button>
+      </div></details>
+    </div>
+    <div class="pane" id="p-help">
+      <h3>Quy trình</h3>
+      <div class="note"><b>1.</b> Quay video: cả người trong khung, đứng cách 2–4 m, đủ sáng, nền tương phản, máy cố định. Quay nghiêng 30–45° cho độ sâu tốt hơn quay thẳng.<br>
+      <b>2.</b> Tab <b>Nguồn</b> → chọn video → Phân tích (30 fps, mô hình full/heavy).<br><b>3.</b> Tab <b>Rig đích</b>: chọn bộ tên Mixamo/Tripo hoặc mở model của bạn.<br>
+      <b>4.</b> Tab <b>Giải &amp; lọc</b>: chỉnh lọc nhiễu, root motion, khoá chân, cắt đoạn → Giải lại → Thêm clip (có thể nhiều clip).<br><b>5.</b> Tab <b>Xuất</b> → Xuất cả 3 + kiểm thử, xem 3 bản đọc lại cạnh nhau.</div>
+      <h3>Xương chibi · gắn da · IK / FK</h3>
+      <div class="note"><b>A. Tạo xương:</b> tab <b>6 · Xương</b> → chọn kiểu (người thường / anh hùng / trẻ em / thấp lùn / chibi 3 · 2.5 · 2 · 1.6 đầu) → chỉnh thanh trượt (cập nhật trực tiếp) → thêm ngón, tai, đuôi, tóc nếu cần. Mocap đang có sẽ tự giải lại lên rig mới.<br>
+      <b>B. Mesh của bạn chưa rig:</b> mở GLB / FBX / OBJ → “Đo mesh &amp; tạo xương khớp” → tinh chỉnh bằng thanh trượt hoặc chế độ <b>🦴 Khớp</b> (kéo khớp, đối xứng trái/phải) → “Gắn lại da”.<br>
+      <b>C. Gắn da:</b> tab <b>7 · Da &amp; weight</b> → “Gắn da vào xương” → bật bản đồ nhiệt, chạm khớp để xem weight → sửa bằng <b>🖌 Cọ</b> (thêm/bớt/mượt/đặt, vẽ đối xứng) hoặc nút làm mượt / đối xứng → “Clip ROM” để soi chỗ gập.<br>
+      <b>D. Tạo dáng:</b> tab <b>8 · IK / FK</b>. <b>⟳ FK</b>: kéo vòng X/Y/Z, vòng trắng (trục nhìn), hoặc kéo từ tâm khớp để xoay tự do; hoặc dùng thanh trượt Euler. <b>✥ IK</b>: kéo tay nắm cam ở cổ tay/cổ chân/đầu, tay nắm tím để xoay khuỷu/gối; kéo khớp khác = FABRIK/CCD. <b>⇕ Gốc</b>: dời hông (Shift = chỉ lên/xuống).<br>
+      <b>E. Phạm vi:</b> chỉ frame này · pha mềm ±N frame · cả clip (lớp bù — sửa tư thế cho toàn bộ animation mocap). Lớp IK sống ghim tay/chân suốt clip (chống trượt, tay chống bàn…), trộn FK↔IK, nướng vào FK khi xuất.</div>
+      <div class="formula">Weight “nhiệt”:  w_j(v) ∝ 1 / (d(v, đoạn xương j) + ε)^p   (chỉ các xương có d ≤ 1.6·d_min)
+  → khuếch tán trên lưới: w ← ½w + ½·TB(w hàng xóm)  × N lượt  → bỏ chéo trái/phải → đầu cứng → giữ 4 lớn nhất, chuẩn hoá Σw = 1
+Gắn da: mesh về world lúc nghỉ, IBM_j = (World_j nghỉ)⁻¹  ⇒ đỉnh nghỉ không đổi
+IK 2 xương: d = |T−A| (kẹp ≤ l1+l2),  x = (l1² − l2² + d²) / 2d,  h = √(l1² − x²),  K = A + x·û + h·p̂  (p̂ = cực ⟂ û)
+FABRIK: lùi (đặt mút = T, kéo về gốc) / tiến (đặt gốc, kéo ra) đến khi |mút − T| &lt; ε, rồi xoay từng xương theo hướng mới
+Lớp bù cả clip: q'_k = Δ·q_k,  Δ = q_mới·q_cũ⁻¹ ;  pha mềm: q'_k = slerp(q_k, Δ·q_k, smoothstep(1 − |k−k₀|/(N+1)))</div>
+      <h3>Định nghĩa rig · hình điều khiển · remap · IK/FK mở rộng</h3>
+      <div class="note"><b>F. Mẫu nhân vật:</b> tab 6 → kiểu “Mẫu: Hòa thượng chibi” (tỉ lệ lấy từ rig hoathuong2: 2.7 đầu, vai rộng, đầu ngả sau). Mesh chibi tương tự: “Đo mesh” rồi chọn kiểu mẫu → bộ khớp theo mẫu (co giãn + đặt tâm theo 2 bàn chân), chính xác hơn tự đo khi nhân vật mặc áo choàng / có râu.<br>
+      <b>G. Định nghĩa rig:</b> tab 9 → chạm ô vai trò → chạm khớp (tự gán bên đối xứng) → “Kiểm tra” (trùng xương, sai cây, đảo trái/phải, T/A-pose) → lưu .json. Mọi chức năng (giải mocap, IK, remap, gắn da) dùng định nghĩa này.<br>
+      <b>H. Hình điều khiển:</b> 16 kiểu hình, sửa cỡ / vị trí / lệch / xoay / màu, tự đối xứng sang bên kia; chế độ <b>◇ Hình</b>: kéo ngang đổi cỡ, Shift + kéo dời hình; chạm hình để chọn xương ở mọi chế độ.<br>
+      <b>I. Remap:</b> mở BVH/FBX/GLB nguồn (hoặc lấy rig + clip hiện tại) → đổi rig đích → tự ghép xương (vai trò, 5 ngón, đuôi/tóc/tai, tên) → sửa từng dòng → Remap. Căn hướng xương nghỉ (T ↔ A-pose), root theo chiều cao hông / tại chỗ, lật gương. Đổi tên cả rig theo chuẩn Mixamo / Tripo / Unreal / BVH.<br>
+      <b>J. IK/FK thêm:</b> giới hạn khớp (gập / xoắn / nghiêng theo khung xương, đối xứng, kẹp cả clip), động lực phụ (đuôi, tóc, tai, tràng hạt, vạt áo), trọng tâm + vùng chống đỡ, 12 tư thế dựng sẵn theo IK (chắp tay, ngồi thiền…), thư viện tư thế, nội suy A → B.</div>
+      <div class="formula">Khung xương (bone frame): Y = hướng tới xương con chính, Z = hướng nhìn chiếu ⟂ Y, X = Y × Z
+Hình bên phải = gương hình bên trái:  lệch (−x, y, z),  xoay Euler (a, −b, −c),  lật trục X cục bộ của hình
+Remap: W_đích = P_nguồn · Q · R0_đích,  P_nguồn = R_nguồn(k) · R0_nguồnᵀ,  Q = quay(hướng xương nghỉ đích → hướng nghỉ nguồn)
+Root: hông_đích = hông_nghỉ_đích + (hông_nguồn − hông_nghỉ_nguồn) × (cao hông đích / cao hông nguồn)
+Giới hạn: Euler XYZ của R_nghỉ⁻¹·R trong khung xương, kẹp [min, max] từng trục
+Động lực: x ← x + (1−giảm chấn)·v + g·dt² + độ bám·(x_hoạt hình − x), rồi giữ độ dài xương, quay xương theo hướng mới</div>
+      <h3>Nâng cao: Auto-Rig · Smart Rig · preset · module · ràng buộc · chụp frame</h3>
+      <div class="note"><b>K. Auto-Rig (tab 10):</b> mở mesh ở tab 6 → “⚡ Auto-Rig”. Thuật toán chạy offline (không gọi AI ngoài): voxel hoá mesh → độ sâu trong thân → dò hướng nhìn (thể tích + bàn chân) và kiểu tỉ lệ → thấy 2 chân thì đo trực tiếp, áo choàng thì theo kiểu mẫu → gắn da → thử uốn. Tuỳ chọn tinh chỉnh thêm theo thể tích (thử nghiệm).<br>
+      <b>L. Smart Rig:</b> quét &amp; sửa: Z-up / lộn ngược, cm → m, nhìn −Z, tên trùng / ký tự lạ, xương dài 0, thiếu xương mút, weight lệch / đỉnh trống; tuỳ chọn A → T-pose và chuẩn hoá trục xương (xoay nghỉ = 0) — đều giữ nguyên mesh + animation.<br>
+      <b>M. Preset &amp; module:</b> 11 preset (Mixamo, Tripo, Unreal 5 có root + xoắn + IK bones, Unity, chibi game, hòa thượng + tràng hạt + vạt cà sa, thú chibi, thiên thần, chiến binh, dwarf, trẻ em) + lưu preset của bạn; 14 module lắp thêm (đuôi, cánh, áo choàng, váy, tóc, tai, ăng-ten, mắt + hàm, tràng hạt, vũ khí, xương xoắn, IK bones, root, chuỗi tuỳ ý), xoá nhánh xương.<br>
+      <b>N. Ràng buộc:</b> nhìn theo, chép xoay (có lật gương), không xuyên sàn, gắn theo xương (chuyển vũ khí sang tay kia), phân bố xoắn, chép vị trí — xem sống, tự nướng khi xuất. Lăn bàn chân quanh gót / mũi. Remap hàng loạt + khoá chân + kẹp giới hạn.<br>
+      <b>O. Chụp frame (tab 5):</b> chụp frame PNG, bảng frame (contact sheet), “Kiểm thử hình”: xuất GLB / FBX / BVH trong bộ nhớ → đọc lại → so bóng mesh (IoU) từng frame với camera cố định + so vị trí khớp BVH chiếu lên màn hình; ảnh đỏ / xanh / trắng cho thấy chỗ lệch.</div>
+      <h3>Công thức chính</h3>
+      <div class="formula">Đổi trục MediaPipe → glTF:  X = x,  Y = −y,  Z = −z   (nhân vật nhìn +Z, trái = +X)
+
+Lọc ngoại lai Hampel:  |x_k − med| > 3·1.4826·MAD  → x_k := med  (cửa sổ ±h)
+One-Euro (chạy xuôi + ngược, lấy trung bình → không trễ):
+  f_c = f_min + β·|ẋ|,  α = 2πf_c·Δt / (2πf_c·Δt + 1),  y_k = y_{k−1} + α(x_k − y_{k−1})
+
+Xoay "delta" trong trục thế giới so với tư thế nghỉ:  world_j = P_j · R⁰_j
+  Hông/ngực: P = F(ngang, lên)·F⁰ᵀ,  F(d,p) = [d̂, p̂⊥, d̂×p̂⊥]
+  Cột sống giữa: P_k = slerp(P_hông, P_ngực, k/n)
+  Tay/chân: P = aim(d⁰, a⁰ → d, a) = F(d,a)·F(d⁰,a⁰)ᵀ,   a = d_trên × d_dưới (trục bản lề)
+            gần thẳng (sinθ < sin 25°): a pha dần sang trục frame trước → không lật khuỷu/gối
+  Đầu: F(tai_T − tai_P, (mũi − giữa tai) × ngang), trừ độ lệch trung vị so với ngực
+Xoay cục bộ ghi ra:  q_j = (P_cha·R⁰_cha)ᵀ · (P_j·R⁰_j)   (FBX có PreRotation: q' = R_preᵀ·q)
+
+Chiều cao hông: điểm đế giày thấp nhất = mặt đất;  nhảy: Δy = (y_đất_ảnh − y_cổchân_ảnh)·(thân_m / thân_px)
+Root motion theo chân trụ:  p_hông(k) = p_hông(k−1) − Δp_ngang(chân trụ)
+IK 2 xương:  d = |T − A|, a = (l₁² − l₂² + d²)/(2d), h = √(l₁² − a²), K = A + a·û + h·p̂_cực
+
+BVH: OFFSET = p⁰_con − p⁰_cha (world), kênh Z X Y:  R = Rz·Rx·Ry,  L_j = P_chaᵀ·P_j
+FBX: Lcl Rotation XYZ: R = Rz·Ry·Rx (độ),  KTime = giây × 46 186 158 000,
+     Cluster.Transform = (xương lúc bind)⁻¹·mesh = IBM,  UnitScaleFactor = 100 (1 đơn vị = 1 m)</div>
+      <h3>Giới hạn cần biết</h3>
+      <div class="note">• Mocap 1 camera không đo được chiều sâu chính xác: tay chạm thân, xoay người quay lưng, ngồi xuống bị che… sẽ kém hơn mocap nhiều camera.<br>
+      • MediaPipe Pose chỉ có 33 điểm: không có ngón tay chi tiết (chỉ hướng bàn tay), không có xoắn cẳng tay.<br>
+      • MediaPipe tải từ jsDelivr và Google Storage lần đầu (cần mạng); sau đó trình duyệt lưu cache. Có thể chọn file mô hình .task riêng.<br>
+      • FBX xuất ra theo cấu trúc FBX của Blender (định dạng nhị phân 7.4, không nén). Đã kiểm thử khứ hồi trong trang; nên mở thử trong phần mềm đích trước khi dùng hàng loạt.</div>
+    </div>
+    <div class="pane" id="p-carongio">
+      <h3>Nhập / Xuất chung — GLB / FBX / BVH</h3>
+      <div class="note">Panel chung cho cả 2 chế độ. Import dùng <b>đúng đường parse của bvh.html</b> (#fModel / #fAnim → GLTF.parse / FBX.parse → setTarget): nút dưới chỉ chuyển file sang đó, không viết lại parser. Rigged + unrigged đều nhận; unrigged (không xương) thì qua AccuRIG để auto-rig.</div>
+      <h3>Nhập model (rigged + unrigged)</h3>
+      <label class="file">🧍 Model GLB / FBX (Mixamo, Tripo, Blender…)<input type="file" id="crImpModel" accept=".glb,.fbx" hidden></label>
+      <div class="note" id="crImpModelInfo">Chưa chọn file.</div>
+      <h3>Nhập animation có sẵn (retarget / mocap)</h3>
+      <label class="file">📂 BVH / FBX / GLB có animation (CMU, Mixamo FBX…)<input type="file" id="crImpAnim" accept=".bvh,.fbx,.glb" hidden></label>
+      <div class="note" id="crImpAnimInfo">Chưa chọn file.</div>
+      <h3>Xuất</h3>
+      <div class="row"><button class="btn" id="crExpGlb">Tải .glb</button><button class="btn" id="crExpFbx">Tải .fbx</button><button class="btn" id="crExpBvh">Tải .bvh</button></div>
+      <div class="row"><button class="btn ok" id="crExpAll">Xuất BVH + GLB + FBX, đọc lại &amp; kiểm thử</button></div>
+      <div class="note">Các nút xuất bấm lại đúng nút ở tab 4 · Xuất (cùng handler, cùng file) — theo mẫu nút 📷 Chụp frame ở bvh.html. <b>USD: chưa làm được (stretch §15)</b> — không có nút xuất USD.</div>
+      <h3>Trạng thái module mới</h3>
+      <div class="note" id="crModStatus">Đang nạp module mới 94–160…</div>
+    </div>
+    <div class="pane" id="p-accurig">
+      <h3>AccuRIG — Auto-Rig 1 click</h3>
+      <div class="note">Chế độ AccuRIG: import GLB/FBX → auto-rig 1 click (Mixamo 41/64 xương, đo tỉ lệ theo mesh, tinh chỉnh khớp nhanh, xuất GLB/FBX). <span class="cr-badge" id="accurigBadge">chờ module 96_accurig.js / 97_ui_accurig.js</span></div>
+      <div id="accurigMount"></div>
+      <h3>Có sẵn ngay (dùng module cũ thật)</h3>
+      <div class="row"><button class="btn sec" id="crAccuBuiltin">Dùng khung dựng sẵn + ma-nơ-canh</button></div>
+      <div class="row"><button class="btn sec" id="crAccuBone">Tinh chỉnh khớp nhanh → tab 6 · Xương</button></div>
+      <div class="note">Nút trên bấm lại đúng #bBuiltin (tab 2 · Rig đích) và chuyển tab — không phải nút giả.</div>
+    </div>
+    <div class="pane" id="p-cascadeur">
+      <h3>Cascadeur — AI-Assisted Animation</h3>
+      <div class="note">Chế độ Cascadeur: retarget (Mixamo/Tripo/CMU, v2 delta-from-rest), physics-based posing (trọng lực, thăng bằng, chân chạm sàn, secondary motion), tạo dáng không cần chỉnh từng khớp, pose presets + animate nhanh. <b>Chưa có AI API key</b> — mọi thứ chạy local/procedural và ghi rõ. <span class="cr-badge" id="cascadeurBadge">chờ module 98_cascadeur.js / 100_ui_cascadeur.js</span></div>
+      <div id="cascadeurMount"></div>
+      <h3>Có sẵn ngay (procedural thật — ghi rõ)</h3>
+      <div class="row"><button class="btn sec" id="crCascIdle">Đứng nghỉ / Idle tĩnh (procedural)</button></div>
+      <div class="row"><label>Mẫu procedural</label><select id="crCascDemo"><option value="walk">Đi bộ</option><option value="squat">Ngồi xổm</option><option value="jump">Nhảy</option><option value="wave">Vẫy tay</option><option value="kick">Đá</option><option value="turn">Xoay người</option></select><button class="btn sec" id="crCascDemoBtn">Tạo mẫu</button></div>
+      <div class="note">“Idle tĩnh” là tư thế đứng nghỉ giữ nguyên (POSE.restAnim) — <b>chưa có bob thở</b>, chưa phải AI. Mẫu đi/nhảy là MOCAP.synth procedural (tab 1 · Nguồn).</div>
+    </div>
+    <div class="pane" id="p-physics">
+      <h3>Vật lý — COM / thăng bằng / chân chạm sàn</h3>
+      <div class="note">Số đo thật từ rig hiện tại (SK.height). COM, phân tích thăng bằng, secondary motion đầy đủ <span class="cr-badge" id="physicsBadge">chờ module 94–100 / 111_secondary.js</span></div>
+      <div id="physicsMount"></div>
+      <div class="note" id="crPhysStats">Chưa có rig.</div>
+    </div>
+    <div class="pane" id="p-ai">
+      <h3>AI Assistant — lệnh local thật</h3>
+      <div class="note"><b>Chưa có AI API key</b> (user đã quyết không tạo Meta Model API key; Claude API key vẫn đang chờ) — assistant chỉ chạy <b>lệnh local thật</b> trong danh sách dưới. Lệnh ngoài danh sách sẽ báo “chưa hỗ trợ”, không giả vờ trả lời như AI.</div>
+      <div class="row"><input type="text" id="crAiCmd" placeholder="vd. idle / kiểm tra rig / xuất glb / accurig" style="flex:1"><button class="btn" id="crAiRun">Chạy</button></div>
+      <div class="note" id="crAiOut">Lệnh local hiện có: <b>idle</b> (tạo tư thế đứng nghỉ procedural) · <b>kiểm tra rig</b> (mở tab Kiểm thử) · <b>xuất glb / fbx / bvh</b> · <b>accurig / cascadeur</b> (đổi chế độ).</div>
+      <div id="aiMount"></div>
+    </div>
+    <div class="pane" id="p-qastudio">
+      <h3>ANIMATION QA &amp; REVIEW STUDIO — Phase 10–17 (SPEC-QA-REPAIR.md §10)</h3>
+      <div class="note">Một màn hình cho toàn bộ QA: Animation Studio · Frame Capture · Python QA · Video Recorder. <span class="cr-badge" id="qaBadge">chờ module 131_qavideo.js / 132 / 133 / 134</span></div>
+      <h3>1 · Animation Studio</h3>
+      <div class="note">Chỉnh sửa + phát animation ở Timeline / Dope Sheet / Graph Editor (strip dưới cùng) và tab 3 · Animation Editor (103/104). QA Studio không nhân đôi timeline — dùng chung nút Play/scrub của trang.</div>
+      <h3>2 · Frame Capture — Phase 10 (123_qacapture.js / 124, tab QA Capture)</h3>
+      <div class="note">Chụp từng frame + so sánh frame + contact sheet (QACAP: 20 tính năng mục 1 spec QA). Mở tab <b>QA Capture</b> để chụp PNG thật (VIEW.snapshot) — silhouette thật chưa có (chỉ xấp xỉ flat, xem ghi chú của 123). Ảnh chụp xem lại ở tab Frame Capture của Dashboard bên dưới.</div>
+      <h3>3 · Python QA — Phase 11–15 (123_qa.js · 125_qadebug.js · 127_qatest.js · 129_qarepair.js)</h3>
+      <div class="note">Test Python: engine chấm điểm là RigClaude 730 luật (Pyodide/CPython) — JS chỉ là runner/discovery phía trình duyệt (QATEST.runJsTests đo thật trên sc.anims). Phát hiện lỗi + sửa tự động ở tab <b>QA Repair</b> (129/130: sửa trên bản sao, duyệt mới áp, undo về đúng gốc). <b>Tab Python QA (128) đã sửa xong lỗi cú pháp — kiểm lại 2026-12-05 ~23:40 +07: <code>node --check src/128_ui_qatest.js</code> OK (Đội 18, xem MOCAP-INTEGRATION-REPORT.md §5)</b>; dùng tab <b>Python QA</b> bình thường, hoặc nút "Chạy QA Engine (123)" ở Dashboard bên dưới hoặc tab 5 · Kiểm thử (TESTS.runAll → S.testRows) + nhập báo cáo JSON RigClaude. Số liệu chỉ là kết quả chạy thật, không dùng số minh họa trong link spec.</div>
+      <h3>4 · Video Recorder — Phase 16 (131/132)</h3>
+      <div id="qaVideoMount"></div>
+      <h3>5 · QA Dashboard — Phase 17 (133/134)</h3>
+      <div id="qaDashMount"></div>
+    </div>
+    <div id="log"></div>
+  </aside>
+</div><!-- /cr-layout -->
+<div class="cr-bottom" id="crBottom">
+  <div class="btabs" id="crBTabs"><button data-b="timeline" class="on">Timeline</button><button data-b="dope">Dope Sheet</button><button data-b="graph">Graph Editor</button></div>
+  <div class="bpanes">
+    <div class="bpane on" id="crBp-timeline"><div class="timeline" id="carongTimeline">
+      <button class="tbtn" id="bPlay" title="Phát / dừng (phím cách)">▶</button>
+      <button class="tbtn" id="bPrev" title="Lùi 1 frame">⟨</button><button class="tbtn" id="bNext" title="Tiến 1 frame">⟩</button>
+      <input type="range" id="scrub" min="0" max="1" step="0.01" value="0">
+      <span class="mono" id="tcode">0 / 0</span>
+      <select class="tbtn" id="speed" title="Tốc độ phát"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+    </div></div>
+    <div class="bpane" id="crBp-dope"><div class="note">Dope Sheet thật: mỗi hàng là 1 track xương của clip hiện tại (đọc từ S.anim.tracks — Map nodeIdx → {r, t}). Chưa có kéo/thêm keyframe — chờ module 103/104.</div><div class="cr-dope" id="crDope">Chưa có clip.</div></div>
+    <div class="bpane" id="crBp-graph"><div class="note">Graph Editor — <span class="cr-badge">chờ module 103_timeline.js / 104_ui_timeline.js</span> (đội Timeline). Chưa có curve editor thật nên không vẽ đường cong giả.</div></div>
+  </div>
+</div>
+<div class="cr-float" id="crFloatTraj"><button type="button" class="btn sec x" data-close="crFloatTraj">✕</button><h3>Trajectory Editor</h3><div class="note">Đường đi root / tay / chân, làm mượt quỹ đạo, sửa cung chuyển động. Khi nạp xong, panel thật #tjPro nằm ngay sau Animation Editor ở cuối trang (106 tự mount). <span class="cr-badge" id="trajBadge">chờ module 105_traj.js / 106_ui_traj.js</span></div><div id="trajMount"></div></div>
+<div class="cr-float" id="crFloatPose"><button type="button" class="btn sec x" data-close="crFloatPose">✕</button><h3>Pose Library</h3><div class="note">Preset tư thế. Nút dưới chạy thật (procedural, ghi rõ); preset đầy đủ chờ module Pose (đội Cascadeur).</div><div class="btns"><button type="button" class="btn sec" id="crPoseIdle">Đứng nghỉ / Idle tĩnh (procedural)</button><button type="button" class="btn sec" id="crPoseWalk">Mẫu Walk (procedural)</button></div><div id="poseMount"></div></div>
+<div class="cr-float" id="crFloatMocap"><button type="button" class="btn sec x" data-close="crFloatMocap">✕</button><h3>Motion Capture</h3><div class="note">Video-to-motion (MediaPipe), webcam, BVH/FBX/GLB import, cleanup (khử trượt chân, khử rung). <span class="cr-badge" id="mocapBadge">chờ module 107_mocap.js / 108_ui_mocap.js</span></div><div class="btns"><button type="button" class="btn sec" id="crMocapSrc">Mở tab 1 · Nguồn (video / camera / mẫu)</button></div><div id="mocapMount"></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" onerror="window.__THREE_CDN_FAILED=true"></script>
+<script src="src/99_monk_glb.js"></script>
+<script src="src/01_math.js"></script>
+<script src="src/02_skel.js"></script>
+<script src="src/03_gltf.js"></script>
+<script src="src/04_bvh.js"></script>
+<script src="src/05_fbx.js"></script>
+<script src="src/06_mocap.js"></script>
+<script src="src/07_solve.js"></script>
+<script src="src/08_render.js"></script>
+<script src="src/09_rig.js"></script>
+<script src="src/10_pose.js"></script>
+<script src="src/11_tests.js"></script>
+<script src="src/12_ui.js"></script>
+<script src="src/13_ui_rig.js"></script>
+<script src="src/14_ctrl.js"></script>
+<script src="src/15_posex.js"></script>
+<script src="src/16_ui_ctrl.js"></script>
+<script src="src/17_adv.js"></script>
+<script src="src/18_capture.js"></script>
+<script src="src/19_ui_adv.js"></script>
+<script src="src/20_arms.js"></script>
+<script src="src/21_ui_arms.js"></script>
+<script src="src/22_parts.js"></script>
+<script src="src/23_ui_parts.js"></script>
+<script src="src/24_bvhexport.js"></script>
+<script src="src/25_ui_bvhexport.js"></script>
+<script src="src/26_ikfk2.js"></script>
+<script src="src/27_ui_ikfk2.js"></script>
+<script src="src/28_mocap2.js"></script>
+<script src="src/29_ui_mocap2.js"></script>
+<script src="src/30_viewport2.js"></script>
+<script src="src/31_ui_viewport2.js"></script>
+<script src="src/32_rigview.js"></script>
+<script src="src/33_ui_rigview.js"></script>
+<script src="src/34_rigcheck.js"></script>
+<script src="src/35_ui_rigcheck.js"></script>
+<script src="src/36_import.js"></script>
+<script src="src/37_ui_import.js"></script>
+<script src="src/38_mobile.js"></script>
+<script src="src/39_ui_mobile.js"></script>
+<script src="src/40_hand2.js"></script>
+<script src="src/41_ui_hand2.js"></script>
+<script src="src/42_aifix.js"></script>
+<script src="src/43_ui_aifix.js"></script>
+<script src="src/44_monkfix.js"></script>
+<script src="src/45_ui_monkfix.js"></script>
+<script src="src/46_autogen.js"></script>
+<script src="src/47_ui_autogen.js"></script>
+<script src="src/48_chibi.js"></script>
+<script src="src/49_ui_chibi.js"></script>
+<script src="src/50_ctrl.js"></script>
+<script src="src/51_ui_ctrl.js"></script>
+<script src="src/52_skel2.js"></script>
+<script src="src/53_ui_skel2.js"></script>
+<script src="src/54_ikfk3.js"></script>
+<script src="src/55_ui_ikfk3.js"></script>
+<script src="src/56_skelai.js"></script>
+<script src="src/57_ui_skelai.js"></script>
+<script src="src/58_import2.js"></script>
+<script src="src/59_ui_import2.js"></script>
+<script src="src/60_draco_decoder.js"></script>
+<script src="src/61_draco.js"></script>
+<script src="src/62_ui_draco.js"></script>
+<script src="src/63_fbx2.js"></script>
+<script src="src/64_ui_fbx2.js"></script>
+<script src="src/65_snapshot.js"></script>
+<script src="src/66_ui_snapshot.js"></script>
+<script src="src/67_autogenmesh.js"></script>
+<script src="src/68_ui_autogenmesh.js"></script>
+<script src="src/69_ui_topbar.js"></script>
+<script src="src/70_ikfkblend.js"></script>
+<script src="src/71_ui_ikfkblend.js"></script>
+<script src="src/72_autogenweight.js"></script>
+<script src="src/73_legclipfix.js"></script>
+<script src="src/74_weapons.js"></script>
+<script src="src/75_ui_weapons.js"></script>
+<script src="src/76_mocapsim.js"></script>
+<script src="src/77_ui_mocapsim.js"></script>
+<script src="src/78_armature.js"></script>
+<script src="src/79_ui_armature.js"></script>
+<script src="src/80_rigify.js"></script>
+<script src="src/81_ui_rigify.js"></script>
+<script src="src/82_bvhexport.js"></script>
+<script src="src/83_ui_bvhexport.js"></script>
+<script src="src/84_rigify_learn.js"></script>
+<script src="src/85_ui_rigify_learn.js"></script>
+<script src="src/86_ctrlbones.js"></script>
+<script src="src/87_ui_ctrlbones.js"></script>
+<script src="src/88_ikpole.js"></script>
+<script src="src/89_ui_ikpole.js"></script>
+<script src="src/90_footlock.js"></script>
+<script src="src/91_ui_footlock.js"></script>
+<script src="src/92_constraints.js"></script>
+<script src="src/93_ui_constraints.js"></script>
+<!-- go the static src/94_constraints2.js (nap qua loader dong) -->
+<!-- go the static src/95_ui_constraints2.js (nap qua loader dong) -->
+<!-- go the static src/96_accurig.js (nap qua loader dong) -->
+<!-- go the static src/97_ui_accurig.js (nap qua loader dong) -->
+<!-- go the static src/98_cascadeur.js (nap qua loader dong) -->
+<!-- go the static src/100_ui_cascadeur.js (nap qua loader dong) -->
+<!-- go the static src/101_viewport.js (nap qua loader dong) -->
+<!-- go the static src/102_ui_viewport.js (nap qua loader dong) -->
+<!-- go the static src/103_timeline.js (nap qua loader dong) -->
+<!-- go the static src/104_ui_timeline.js (nap qua loader dong) -->
+<!-- go the static src/105_traj.js (nap qua loader dong) -->
+<!-- go the static src/106_ui_traj.js (nap qua loader dong) -->
+<!-- go the static src/107_mocap.js (nap qua loader dong) -->
+<!-- go the static src/108_ui_mocap.js (nap qua loader dong) -->
+<!-- go the static src/109_export.js (nap qua loader dong) -->
+<!-- go the static src/110_ui_export.js (nap qua loader dong) -->
+<!-- go the static src/111_secondary.js (nap qua loader dong) -->
+<!-- go the static src/112_ui_secondary.js (nap qua loader dong) -->
+<!-- go the static src/113_aigen.js (nap qua loader dong) -->
+<!-- go the static src/114_ui_aigen.js (nap qua loader dong) -->
+<!-- go the static src/115_aiassistant.js (nap qua loader dong) -->
+<!-- go the static src/116_ui_aiassistant.js (nap qua loader dong) -->
+<!-- go the static src/117_core.js (nap qua loader dong) -->
+<!-- go the static src/118_ui_core.js (nap qua loader dong) -->
+<!-- go the static src/119_analyzer.js (nap qua loader dong) -->
+<!-- go the static src/120_ui_analyzer.js (nap qua loader dong) -->
+<!-- go the static src/121_perf.js (nap qua loader dong) -->
+<!-- go the static src/122_ui_perf.js (nap qua loader dong) -->
+<!-- go the static src/123_qacapture.js (nap qua loader dong) -->
+<!-- go the static src/123_qa.js (nap qua loader dong) -->
+<!-- go the static src/123_video_mocap.js (nap qua loader dong) -->
+<!-- go the static src/124_ui_qacapture.js (nap qua loader dong) -->
+<!-- go the static src/124_ui_video_mocap.js (nap qua loader dong) -->
+<!-- go the static src/125_qadebug.js (nap qua loader dong) -->
+<!-- go the static src/125_qa.js (nap qua loader dong) -->
+<!-- go the static src/126_ui_qadebug.js (nap qua loader dong) -->
+<!-- go the static src/126_ui_qa.js (nap qua loader dong) -->
+<!-- go the static src/127_qatest.js (nap qua loader dong) -->
+<!-- go the static src/128_ui_qatest.js (nap qua loader dong) -->
+<!-- go the static src/129_qarepair.js (nap qua loader dong) -->
+<!-- go the static src/130_ui_qarepair.js (nap qua loader dong) -->
+<!-- go the static src/131_qavideo.js (nap qua loader dong) -->
+<!-- go the static src/132_ui_qavideo.js (nap qua loader dong) -->
+<!-- go the static src/133_qadash.js (nap qua loader dong) -->
+<!-- go the static src/134_ui_qadash.js (nap qua loader dong) -->
+<!-- go the static src/135_videomocap.js (nap qua loader dong) -->
+<!-- go the static src/136_ui_videomocap.js (nap qua loader dong) -->
+<!-- go the static src/137_mocapedit.js (nap qua loader dong) -->
+<!-- go the static src/138_ui_mocapedit.js (nap qua loader dong) -->
+<!-- go the static src/139_mocapio.js (nap qua loader dong) -->
+<!-- go the static src/140_ui_mocapio.js (nap qua loader dong) -->
+
+<script>
+/* =========================================================================
+   CaRong bootstrap — Doi 5 tich hop (khong phai module cua doi khac).
+   - Che do AccuRIG / Cascadeur (doi tab + body[data-cr-mode]).
+   - Panel Nhap/Xuat chung: chuyen file sang #fModel/#fAnim (dung parser
+     san co), nut xuat bam lai dung nut tab 4 (mau nut Chup frame bvh.html).
+   - Cot trai that: Hierarchy / Skeleton Tree / Animation Library (doc tu
+     BVHAPP.S.target + S.clips qua hook S.onTarget / S.onAnim).
+   - Dope Sheet that: doc tu S.anim.tracks (Map nodeIdx -> {r, t}).
+   - AI Assistant: CHI lenh local that (idle / kiem tra rig / xuat / doi
+     che do). Chua co AI API key — lenh la tra "chua ho tro", khong gia AI.
+   - Loader dong nap tuan tu 61 module moi 94..160 (file nao chua co thi
+     ghi "cho module", khong crash trang). Ten BVHAPP.<KEY> duoi day la
+     DA XAC NHAN voi file da co (94 CONSTRAINTS2, 101 VIEWPORTPRO, 103
+     TIMELINE, 105 TRAJ, 107 MOCAPX, 111 SECONDARY); voi file chua co,
+     key=null — chi kiem tra file nap duoc, KHONG doan ten dang ky.
+     CONSTRAINTS2UI (95) khi co se duoc mount vao #constraints2Mount
+     theo HOOK_SPEC cua 94 (panel tu dung).
+   LUU Y TICH HOP (Doi 18, 2026-12-05, xem MOCAP-INTEGRATION-REPORT.md):
+   - Video Mocap Studio: ban CHINH la 135/136 (Doi 17); 123_video_mocap.js +
+     124_ui_video_mocap.js la ban DU PHONG, KHONG nap (the static da comment).
+   - 49 file trong NEW_MODULES (94..140) TRUOC DAY cung nap qua the static tu
+     bvh.html (build.py glob) — tuc la nap 2 LAN: lan 2 nem SyntaxError
+     "Identifier '<CONST>' has already been declared" (da chung minh bang
+     Node vm) doi voi module khai bao const top-level. DA SUA (Doi 19,
+     2026-12-05): build-carong.py GO cac the static src/94..140 khi sinh
+     CaRong.html (chi giu 99_monk_glb.js = du lieu GLB) — moi module chi
+     nap 1 lan qua loader dong. The static cua 123_video_mocap.js +
+     124_ui_video_mocap.js (ban DU PHONG cua Video Mocap Studio) cung bi
+     go — khong ai nap 2 file do (ban CHINH la 135/136).
+   - P0 Doi 16 bao (128 loi cu phap, 123_video_mocap cut) DA SUA XONG:
+     ca 2 file node --check OK, kiem lai 2026-12-05 ~23:40 +07.
+   Tuong thich Chrome cu: khong dung ?. / ?? / replaceAll / Array.at.
+   ========================================================================= */
+(function () {
+"use strict";
+var $ = function (id) { return document.getElementById(id); };
+var A = window.BVHAPP;
+window.CARONG = { version: "0.1-tich-hop", mode: "cascadeur",
+  three: (typeof THREE !== "undefined"),
+  threeFailed: !!window.__THREE_CDN_FAILED, modules: {}, missing: [] };
+var CARONG = window.CARONG;
+var esc = function (s) { return A && A.esc ? A.esc(s) : String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"); };
+var status = function (t) { if (A) A.status(t); else { var el = $("status"); if (el) el.textContent = t; } };
+var log = function () { if (A) A.log.apply(A, arguments); };
+if (!A) { var st = $("status"); if (st) st.textContent = "Loi: BVHAPP chua nap (module 12_ui.js loi?)"; return; }
+
+/* ---------- che do AccuRIG / Cascadeur ---------- */
+function switchTab(t) { var b = document.querySelector('#tabs button[data-t="' + t + '"]'); if (b) b.click(); }
+function setMode(m) {
+  CARONG.mode = m;
+  document.body.setAttribute("data-cr-mode", m);
+  $("crModeAccu").className = (m === "accurig") ? "on" : "";
+  $("crModeCasc").className = (m === "cascadeur") ? "on" : "";
+  switchTab(m === "accurig" ? "accurig" : "cascadeur");
+  status(m === "accurig" ? "Che do AccuRIG — auto-rig 1 click" : "Che do Cascadeur — AI-assisted animation (procedural/local)");
+}
+$("crModeAccu").onclick = function () { setMode("accurig"); };
+$("crModeCasc").onclick = function () { setMode("cascadeur"); };
+
+/* ---------- nut xuat: bam lai dung nut tab 4 ---------- */
+function clickExport(id) {
+  var b = $(id);
+  if (!b) return "Khong thay nut xuat " + id + ".";
+  if (b.disabled) return "Chua co clip de xuat — giai xong o tab 3 roi bam 'Them vao danh sach clip', hoac xem tab 4 · Xuat.";
+  b.click(); return "Da bam nut xuat (" + id + ") — file se tai nhu o tab 4.";
+}
+$("crTopExpGlb").onclick = function () { status(clickExport("bGlb")); };
+$("crTopExpFbx").onclick = function () { status(clickExport("bFbx")); };
+$("crTopExpBvh").onclick = function () { status(clickExport("bBvh")); };
+$("crExpGlb").onclick = function () { status(clickExport("bGlb")); };
+$("crExpFbx").onclick = function () { status(clickExport("bFbx")); };
+$("crExpBvh").onclick = function () { status(clickExport("bBvh")); };
+$("crExpAll").onclick = function () { status(clickExport("bAll")); };
+$("crTopImport").onclick = function () { switchTab("carongio"); };
+$("crTopAI").onclick = function () { switchTab("ai"); };
+$("crTopQA").onclick = function () { switchTab("qastudio"); };
+$("crAccuBuiltin").onclick = function () { var b = $("bBuiltin"); if (b) b.click(); };
+$("crAccuBone").onclick = function () { switchTab("bone"); };
+
+/* ---------- nhap file: chuyen sang #fModel / #fAnim ---------- */
+function forwardFile(fromInput, toId, infoId) {
+  var f = fromInput.files && fromInput.files[0]; if (!f) return;
+  $(infoId).textContent = f.name + " (" + f.size + " B) — dang chuyen sang trinh nhap goc…";
+  var t = $(toId); if (!t) { status("Khong thay o nhap goc " + toId); return; }
+  try {
+    if (window.DataTransfer) {
+      var dt = new DataTransfer(); dt.items.add(f); t.files = dt.files;
+      var ev = document.createEvent("HTMLEvents"); ev.initEvent("change", true, false); t.dispatchEvent(ev);
+    } else {
+      status("Trinh duyet cu: khong chuyen file tu dong duoc — dung tab 2 · Rig dich (nut #fModel) hoac tab 1 · Nguon de nhap file nay.");
+    }
+  } catch (e) { status("Khong chuyen file duoc: " + e.message + " — dung tab 2 · Rig dich."); }
+}
+$("crImpModel").onchange = function () { forwardFile(this, "fModel", "crImpModelInfo"); };
+$("crImpAnim").onchange = function () { forwardFile(this, "fAnim", "crImpAnimInfo"); };
+
+/* ---------- Project: luu / mo mo ta (.json) — chua luu mesh/rig ---------- */
+$("crTopSave").onclick = function () {
+  var S = A.S;
+  var proj = { app: "CASCADEUR AI PRO STUDIO", version: 1, mode: CARONG.mode,
+    rig: S.target ? { name: S.target.name, bones: S.target.joints.length } : null,
+    clips: S.clips.map(function (c) { return { name: c.name, n: c.n, fps: c.fps }; }),
+    savedAt: new Date().toISOString() };
+  A.dl(JSON.stringify(proj, null, 2), "carong-project.json", "application/json");
+  status("Da luu mo ta project (.json) — chua luu mesh/rig.");
+};
+$("crTopOpen").onclick = function () { $("crProjFile").click(); };
+$("crProjFile").onchange = function () {
+  var f = this.files && this.files[0]; if (!f) return;
+  var r = new FileReader();
+  r.onload = function () {
+    try {
+      var p = JSON.parse(r.result);
+      if (p.mode === "accurig" || p.mode === "cascadeur") setMode(p.mode);
+      status("Da mo mo ta project '" + (p.rig && p.rig.name ? p.rig.name : "?") + "' — chi khoi phuc che do; mesh/rig/clip phai nhap lai (file .json khong chua mesh).");
+      log("Project mo: " + JSON.stringify(p));
+    } catch (e) { status("File project khong doc duoc: " + e.message); }
+  };
+  r.readAsText(f);
+};
+
+/* ---------- cot trai that + Dope Sheet that ---------- */
+function renderLeft() {
+  var S = A.S, sc = S.target;
+  if (!sc) { $("crHierarchy").textContent = "Chua co nhan vat. Nhap GLB/FBX o tab Nhap / Xuat, hoac cho demo tu nap."; $("crSkelTree").textContent = "—"; $("crPhysStats").textContent = "Chua co rig."; renderClips(); return; }
+  $("crHierarchy").innerHTML = "<b>" + esc(sc.name) + "</b> · nguon " + esc(sc.source || "?") + " · " + sc.joints.length + " xuong · " + sc.meshes.length + " mesh";
+  var html = "";
+  var walk = function (j, dep) {
+    var n = sc.nodes[j], pad = "", k;
+    for (k = 0; k < dep; k++) pad += "— ";
+    html += '<div data-j="' + j + '">' + pad + esc(n.name) + "</div>";
+    (n.children || []).forEach(function (c) { walk(c, dep + 1); });
+  };
+  sc.nodes.forEach(function (n, i) { if (n.parent == null) walk(i, 0); });
+  $("crSkelTree").innerHTML = html || "—";
+  try {
+    var h = SK.height(sc);
+    $("crPhysStats").innerHTML = "<b>" + esc(sc.name) + "</b> · cao " + h.h.toFixed(2) + " m · day chan " + h.lo.toFixed(3) + " m (mat dat). COM / thang bang / secondary motion: cho module.";
+  } catch (e) { $("crPhysStats").textContent = "Co rig (" + sc.joints.length + " xuong) — khong do duoc chieu cao: " + e.message; }
+  renderClips();
+}
+function renderClips() {
+  var S = A.S, box = $("crAnimLib");
+  if (!S.clips.length) { box.innerHTML = '<div class="note">Chua co clip.</div>'; return; }
+  box.innerHTML = S.clips.map(function (c, i) {
+    return '<div class="cr-clip"><button type="button" class="btn sec" data-clip="' + i + '">' + esc(c.name) + '</button><span class="mono">' + c.n + "f · " + c.fps + "fps</span></div>";
+  }).join("");
+}
+$("crAnimLib").onclick = function (e) {
+  var b = e.target.closest ? e.target.closest("[data-clip]") : null; if (!b) return;
+  var c = A.S.clips[+b.getAttribute("data-clip")]; if (c && A.playClip) { A.playClip(c.name); status("Dang phat clip " + c.name); }
+};
+function renderDope() {
+  var a = A.S.anim, box = $("crDope");
+  if (!a || !a.tracks) { box.textContent = "Chua co clip."; return; }
+  var rows = [];
+  a.tracks.forEach(function (tr, j) {
+    var n = A.S.target ? A.S.target.nodes[j] : null;
+    rows.push('<div class="cr-dope-row"><span>' + esc(n ? n.name : "#" + j) + '</span><i style="width:100%"></i></div>');
+  });
+  box.innerHTML = '<div class="mono">' + esc(a.name) + " · " + a.n + "f @ " + a.fps + "fps · " + a.tracks.size + " track</div>" + rows.join("");
+}
+A.S.onTarget.push(renderLeft);
+A.S.onAnim.push(function () { renderClips(); renderDope(); });
+renderLeft(); renderDope();
+
+/* ---------- Idle tinh / mau procedural that ---------- */
+function doIdle() {
+  if (!A.S.target) return "Chua co rig — nhap GLB/FBX truoc.";
+  if (typeof POSE === "undefined" || !POSE.restAnim) return "POSE.restAnim chua co — khong tao duoc Idle.";
+  try {
+    var anim = POSE.restAnim(A.S.target, 60, 30, "Idle_dung_tho_procedural");
+    A.setAnim(anim);
+    return "Da tao tu the dung nghi (procedural, 60f @30fps, POSE.restAnim) — TINH, chua co bob tho, chua phai AI.";
+  } catch (e) { return "Loi tao Idle: " + e.message; }
+}
+function doDemo(kind) {
+  var s = $("sDemo"); if (s) s.value = kind;
+  var b = $("bDemo"); if (!b) return "Khong thay nut tao mau #bDemo.";
+  b.click(); return "Da tao mau procedural '" + kind + "' (MOCAP.synth — tab 1 · Nguon).";
+}
+$("crCascIdle").onclick = function () { status(doIdle()); };
+$("crPoseIdle").onclick = function () { status(doIdle()); };
+$("crCascDemoBtn").onclick = function () { status(doDemo($("crCascDemo").value)); };
+$("crPoseWalk").onclick = function () { status(doDemo("walk")); };
+$("crMocapSrc").onclick = function () { if (document.querySelector('#tabs button[data-t="mocapx"]')) switchTab("mocapx"); else switchTab("src"); };
+
+/* ---------- tab duoi (Timeline / Dope / Graph) ---------- */
+$("crBTabs").onclick = function (e) {
+  var b = e.target.closest ? e.target.closest("button") : null; if (!b) return;
+  var t = b.getAttribute("data-b");
+  document.querySelectorAll("#crBTabs button").forEach(function (x) { x.classList.toggle("on", x === b); });
+  document.querySelectorAll("#crBottom .bpane").forEach(function (p) { p.classList.toggle("on", p.id === "crBp-" + t); });
+  if (t === "dope") renderDope();
+};
+
+/* ---------- floating panels ---------- */
+function toggleFloat(id) { var el = $(id); if (el) el.classList.toggle("open"); }
+$("crTopTraj").onclick = function () { toggleFloat("crFloatTraj"); };
+$("crTopPose").onclick = function () { toggleFloat("crFloatPose"); };
+$("crTopMocap").onclick = function () { toggleFloat("crFloatMocap"); };
+document.querySelectorAll(".cr-float .x").forEach(function (b) {
+  b.onclick = function () { var el = $(b.getAttribute("data-close")); if (el) el.classList.remove("open"); };
+});
+
+/* ---------- AI Assistant: CHI lenh local that ---------- */
+function aiRun(cmd) {
+  cmd = (cmd || "").toLowerCase();
+  if (cmd.indexOf("idle") >= 0 || cmd.indexOf("dung tho") >= 0 || cmd.indexOf("đứng thở") >= 0) return doIdle();
+  if (cmd.indexOf("kiem tra rig") >= 0 || cmd.indexOf("kiểm tra rig") >= 0) { switchTab("test"); if (A.renderTests) A.renderTests(); return "Da mo tab 5 · Kiem thu (renderTests that)."; }
+  if (cmd.indexOf("xuat glb") >= 0 || cmd.indexOf("xuất glb") >= 0) return clickExport("bGlb");
+  if (cmd.indexOf("xuat fbx") >= 0 || cmd.indexOf("xuất fbx") >= 0) return clickExport("bFbx");
+  if (cmd.indexOf("xuat bvh") >= 0 || cmd.indexOf("xuất bvh") >= 0) return clickExport("bBvh");
+  if (cmd.indexOf("accurig") >= 0) { setMode("accurig"); return "Da chuyen che do AccuRIG."; }
+  if (cmd.indexOf("cascadeur") >= 0) { setMode("cascadeur"); return "Da chuyen che do Cascadeur."; }
+  return "Chua ho tro lenh nay. Lenh local hien co: idle / kiem tra rig / xuat glb|fbx|bvh / accurig / cascadeur. (Chua co AI API key nen khong goi AI ngoai.)";
+}
+$("crAiRun").onclick = function () { var out = aiRun($("crAiCmd").value); $("crAiOut").textContent = out; status(out); };
+$("crAiCmd").addEventListener("keydown", function (e) { if (e.key === "Enter") $("crAiRun").click(); });
+
+/* ---------- LOADER module moi 94..160 (tuan tu, giu thu tu) ----------
+   123–130: Doi 12/13/14/15 (QA Engine / Frame Capture / Debugger /
+   Python Tests / Auto Repair) — DA CO file + key da xac nhan:
+   QA (123_qa.js), QACAP (123_qacapture.js), QADEBUG (125_qadebug.js),
+   QATEST (127_qatest.js), QAREPAIR (129_qarepair.js).
+   115/116 AI Assistant: key AI_ASSISTANT da xac nhan (115_aiassistant.js)
+   — truoc day loader quen khong nap, tab AI chi chay lenh local bootstrap.
+   109 EXPORTX: key that la EXPORTX (loader cu ghi sai EXPORT2).
+   117 CORE / 119 ANALYZER: key da xac nhan, loader cu de null.
+   135–140: Doi 17/18/19 (Video Mocap Studio / Mocap Edit / Mocap IO).
+   CAP NHAT TICH HOP (Doi 18, 2026-12-05 — xem MOCAP-INTEGRATION-REPORT.md):
+   128_ui_qatest.js DA SUA XONG loi cu phap (comment long nhau dong 6 da
+   duoc Doi 14 sua ~23:21 +07); kiem lai: node --check OK 2026-12-05 ~23:40.
+   123_video_mocap.js (SPEC-VIDEO-MOCAP, khong phai QA 123–130) KHONG co
+   trong loader nay (chi the static tu bvh.html) — va la ban DU PHONG cua
+   Video Mocap Studio; ban CHINH la 135/136 (Doi 17). The static cua
+   123_video_mocap.js + 124_ui_video_mocap.js trong CaRong.html da duoc
+   go boi build-carong.py (buoc 11) — khong can comment tay.
+   131–134: Doi 16 (QA Video + Dashboard) — key da xac nhan: QAVIDEO (131),
+   QADASH (133). */
+var NEW_MODULES = [
+  { file: "src/94_constraints2.js", key: "CONSTRAINTS2", label: "Constraints 2 (mo rong)" },
+  { file: "src/95_ui_constraints2.js", key: null, label: "UI Constraints 2" },
+  { file: "src/96_accurig.js", key: "ACCURIG", label: "AccuRIG" },
+  { file: "src/97_ui_accurig.js", key: null, label: "UI AccuRIG" },
+  { file: "src/98_cascadeur.js", key: "CASCADEUR", label: "Cascadeur" },
+  { file: "src/100_ui_cascadeur.js", key: null, label: "UI Cascadeur" },
+  { file: "src/101_viewport.js", key: "VIEWPORTPRO", label: "Viewport Pro" },
+  { file: "src/102_ui_viewport.js", key: null, label: "UI Viewport Pro" },
+  { file: "src/103_timeline.js", key: "TIMELINE", label: "Timeline" },
+  { file: "src/104_ui_timeline.js", key: null, label: "UI Timeline" },
+  { file: "src/105_traj.js", key: "TRAJ", label: "Trajectory" },
+  { file: "src/106_ui_traj.js", key: null, label: "UI Trajectory" },
+  { file: "src/107_mocap.js", key: "MOCAPX", label: "Mocap & Retarget" },
+  { file: "src/108_ui_mocap.js", key: null, label: "UI Mocap & Retarget" },
+  { file: "src/109_export.js", key: "EXPORTX", label: "Export Pro" },
+  { file: "src/110_ui_export.js", key: null, label: "UI Export Pro" },
+  { file: "src/111_secondary.js", key: "SECONDARY", label: "Secondary motion" },
+  { file: "src/112_ui_secondary.js", key: null, label: "UI Secondary" },
+  { file: "src/113_aigen.js", key: "AIGEN", label: "AI generator (procedural)" },
+  { file: "src/114_ui_aigen.js", key: null, label: "UI AI generator" },
+  { file: "src/115_aiassistant.js", key: "AI_ASSISTANT", label: "AI Assistant (Doi 5 — key da xac nhan)" },
+  { file: "src/116_ui_aiassistant.js", key: null, label: "UI AI Assistant" },
+  { file: "src/117_core.js", key: "CORE", label: "Core Engine (Doi 10)" },
+  { file: "src/118_ui_core.js", key: null, label: "UI Core Engine" },
+  { file: "src/119_analyzer.js", key: "ANALYZER", label: "Analyzer" },
+  { file: "src/120_ui_analyzer.js", key: null, label: "UI Analyzer" },
+  { file: "src/121_perf.js", key: "PERF", label: "Performance (Doi 12)" },
+  { file: "src/122_ui_perf.js", key: null, label: "UI Performance" },
+  { file: "src/123_qa.js", key: "QA", label: "QA Engine (Phase 10–17)" },
+  { file: "src/123_qacapture.js", key: "QACAP", label: "QA Frame Capture (Phase 10)" },
+  { file: "src/124_ui_qacapture.js", key: null, label: "UI QA Frame Capture" },
+  { file: "src/125_qa.js", key: "QAX", label: "QA & Repair mirror (Doi 8 — Phase 10–17)" },
+  { file: "src/125_qadebug.js", key: "QADEBUG", label: "QA Frame Debugger (Phase 12)" },
+  { file: "src/126_ui_qa.js", key: null, label: "UI QA & Repair mirror (tab QA & Repair)" },
+  { file: "src/126_ui_qadebug.js", key: null, label: "UI QA Frame Debugger" },
+  { file: "src/127_qatest.js", key: "QATEST", label: "QA Python Tests (Phase 11/13)" },
+  { file: "src/128_ui_qatest.js", key: null, label: "UI QA Python Tests (Phase 11/13) — Doi 14, node --check OK" },
+  { file: "src/129_qarepair.js", key: "QAREPAIR", label: "QA Auto Repair + Retest (Phase 14/15)" },
+  { file: "src/130_ui_qarepair.js", key: null, label: "UI QA Auto Repair" },
+  { file: "src/131_qavideo.js", key: "QAVIDEO", label: "QA Video Recorder (Phase 16)" },
+  { file: "src/132_ui_qavideo.js", key: null, label: "UI QA Video Recorder" },
+  { file: "src/133_qadash.js", key: "QADASH", label: "QA Dashboard (Phase 17)" },
+  { file: "src/134_ui_qadash.js", key: null, label: "UI QA Dashboard" },
+  { file: "src/135_videomocap.js", key: "VIDEOMOCAP", label: "Video Mocap Studio (Part 22 — Doi 17)" },
+  { file: "src/136_ui_videomocap.js", key: null, label: "UI Video Mocap Studio" },
+  { file: "src/137_mocapedit.js", key: "MOCAPEDIT", label: "Mocap Cleanup & Multi-Person (Part 22 — Doi 18)" },
+  { file: "src/138_ui_mocapedit.js", key: null, label: "UI Mocap Cleanup" },
+  { file: "src/139_mocapio.js", key: "MOCAPIO", label: "Mocap IO — Editor/Capture/Record/GLB-FBX (Part 22–23 — Doi 19)" },
+  { file: "src/140_ui_mocapio.js", key: null, label: "UI Mocap Studio (tab 🎬 Mocap Studio — Doi 19)" },
+  { file: "src/149_autopose.js", key: "AUTOPOSE", label: "AutoPosing (Doi 2 — vong AI AutoPosing)" },
+  { file: "src/150_ui_autopose.js", key: null, label: "UI AutoPosing (tab Pose)" },
+  { file: "src/151_autopose_fingers.js", key: "AUTOPOSEFINGERS", label: "AutoPosing Ngon tay (Doi 3)" },
+  { file: "src/152_ui_autopose_fingers.js", key: null, label: "UI Ngon tay (tab ✋ Ngon tay)" },
+  { file: "src/153_poselib.js", key: "POSELIB", label: "Pose Library (Doi 4)" },
+  { file: "src/154_ui_poselib.js", key: null, label: "UI Pose Library (tab Pose)" },
+  { file: "src/155_animedit2.js", key: "ANIMEDIT2", label: "AnimEdit 2 — loop/unbake/layers (Doi 5)" },
+  { file: "src/156_ui_animedit2.js", key: null, label: "UI AnimEdit 2" },
+  { file: "src/157_animedit_tools.js", key: "ANIMEDIT", label: "AnimEdit Tools — loc/retime/tween/undo (Doi 6)" },
+  { file: "src/158_ui_animedit_tools.js", key: null, label: "UI AnimEdit Tools" },
+  { file: "src/159_clipset12.js", key: "CLIPSET12", label: "12 Clip Vo Hiep — procedural (Doi 7)" },
+  { file: "src/160_ui_clipset12.js", key: null, label: "UI 12 Clip Vo Hiep (tab Pose)" }
+];
+function badge(id, ok, txt) { var el = $(id); if (el) { el.textContent = txt; el.className = "cr-badge" + (ok ? " ok" : ""); } }
+function finishLoader() {
+  var missing = CARONG.missing, loaded = 0;
+  NEW_MODULES.forEach(function (m) { if (CARONG.modules[m.file] && CARONG.modules[m.file].indexOf("loaded") === 0) loaded++; });
+  var threeTxt = CARONG.three ? ("three r128 OK (REVISION " + (THREE.REVISION || "?") + ")") : (CARONG.threeFailed ? "three r128 CDN TAI LOI — viewport dung renderer WebGL2 co san, module moi can THREE phai tu kiem tra" : "three r128 chua tai — viewport dung renderer WebGL2 co san");
+  $("crModStatus").innerHTML = "<b>" + threeTxt + "</b><br>Module moi 94–160: " + loaded + "/" + NEW_MODULES.length + " da nap; cho module: " + (missing.length ? missing.join(", ") : "khong co — du het") + ".";
+  log("CARONG loader: " + loaded + "/" + NEW_MODULES.length + " module moi; missing: " + missing.join(", "));
+  if (CARONG.modules["src/96_accurig.js"] && CARONG.modules["src/96_accurig.js"].indexOf("loaded") === 0) badge("accurigBadge", true, "96/97 da nap");
+  if (CARONG.modules["src/98_cascadeur.js"] && CARONG.modules["src/98_cascadeur.js"].indexOf("loaded") === 0) badge("cascadeurBadge", true, "98/100 da nap");
+  if (CARONG.modules["src/105_traj.js"] && CARONG.modules["src/105_traj.js"].indexOf("loaded") === 0) badge("trajBadge", true, "105/106 da nap — panel #tjPro nam sau Animation Editor");
+  if (CARONG.modules["src/107_mocap.js"] && CARONG.modules["src/107_mocap.js"].indexOf("loaded") === 0) badge("mocapBadge", true, "107/108 da nap — tab Mocap & Retarget");
+  if (CARONG.modules["src/111_secondary.js"] && CARONG.modules["src/111_secondary.js"].indexOf("loaded") === 0) badge("physicsBadge", true, "111/112 da nap (secondary — procedural, khong phai AI)");
+  if (CARONG.modules["src/131_qavideo.js"] && CARONG.modules["src/131_qavideo.js"].indexOf("loaded") === 0) badge("qaBadge", true, "QA Phase 16–17 da nap (131–134)");
+  /* HOOK_SPEC 94: CONSTRAINTS2UI (95) mount vao #constraints2Mount khi co */
+  try {
+    if (A.CONSTRAINTS2UI && A.CONSTRAINTS2UI.mount && $("constraints2Mount")) A.CONSTRAINTS2UI.mount($("constraints2Mount"));
+  } catch (e) { log("CARONG: CONSTRAINTS2UI.mount loi: " + e.message); }
+  status("CaRong san sang — che do Cascadeur. " + missing.length + " module moi dang cho doi khac.");
+}
+function loadNext(i) {
+  if (i >= NEW_MODULES.length) { finishLoader(); return; }
+  var m = NEW_MODULES[i], s = document.createElement("script"), done = false;
+  /* De phong file loi cu phap (vd. 98 dang viet do, node --check FAIL):
+     loi parse KHONG kich onerror nen them timeout 10 s de loader khong ket. */
+  var timer = setTimeout(function () { if (!done) { done = true; CARONG.modules[m.file] = "timeout-or-error"; CARONG.missing.push(m.file + " (timeout/loi)"); loadNext(i + 1); } }, 10000);
+  s.src = m.file;
+  s.onload = function () {
+    if (done) return; done = true; clearTimeout(timer);
+    if (m.key) CARONG.modules[m.file] = (A[m.key] ? "loaded+registered:BVHAPP." + m.key : "loaded-chua-dang-ky-BVHAPP." + m.key + " (cho doi xac nhan API)");
+    else CARONG.modules[m.file] = "loaded";
+    loadNext(i + 1);
+  };
+  s.onerror = function () { if (done) return; done = true; clearTimeout(timer); CARONG.modules[m.file] = "missing"; CARONG.missing.push(m.file); loadNext(i + 1); };
+  document.body.appendChild(s);
+}
+setMode("cascadeur");
+loadNext(0);
+})();
+</script>
+
+</body>
+</html>
