@@ -24,14 +24,14 @@
   const pane = document.createElement('div');
   pane.className = 'pane'; pane.id = 'p-mocapsim';
   pane.innerHTML = `
-  <h3>🎭 Mô phỏng mocap — từ file FBX nguồn lên nhân vật đích</h3>
-  <div class="note">Nhân vật đích là rig đang nhập trong trang (nhân vật mẫu hòa thượng hoặc file đã nhập ở tab "Nhập file"). Chọn 1 file FBX khác làm nguồn động tác → trang retarget từng clip nguồn sang xương đích (map theo 23 vai trò, công thức cha-trước-con của CTRL.retarget) → xem trước trên viewport → chỉnh → xuất BVH / GLB / FBX bằng đúng đường xuất đã có. <b>Không kéo giãn nhân vật đích</b> — chỉ co giãn root motion theo tỉ lệ hông.</div>
+  <h3>🎭 Mô phỏng mocap — từ file FBX / BVH nguồn lên nhân vật đích</h3>
+  <div class="note">Nhân vật đích là rig đang nhập trong trang (nhân vật mẫu hòa thượng hoặc file đã nhập ở tab "Nhập file"). Chọn 1 file FBX hoặc BVH khác làm nguồn động tác → trang retarget từng clip nguồn sang xương đích (map theo 23 vai trò, công thức cha-trước-con của CTRL.retarget) → xem trước trên viewport → chỉnh → xuất BVH / GLB / FBX bằng đúng đường xuất đã có. <b>Không kéo giãn nhân vật đích</b> — chỉ co giãn root motion theo tỉ lệ hông.</div>
 
-  <h3>1 · File FBX nguồn</h3>
-  <div class="row"><label class="file" id="msPick" style="text-align:center;padding:12px;font-size:14px">📂 Chọn file FBX nguồn…<input type="file" id="msFile" accept=".fbx" hidden></label></div>
-  <div class="btns"><button class="btn sec" id="msSampleMix">🚶 Mẫu: walk_mixamo.fbx</button>
-    <button class="btn sec" id="msSampleTripo">🚶 Mẫu: walk_tripo.fbx</button></div>
-  <div class="note">File mẫu nằm trong <span class="mono">samples/</span> của trang. File nguồn khác tên xương / khác số xương / khác tư thế nghỉ / khác fps đều mô phỏng được qua map vai trò.</div>
+  <h3>1 · File FBX / BVH nguồn</h3>
+  <div class="row"><label class="file" id="msPick" style="text-align:center;padding:12px;font-size:14px">📂 Chọn file FBX / BVH nguồn…<input type="file" id="msFile" accept=".fbx,.bvh" hidden></label></div>
+  <div class="btns"><button class="btn sec" id="msSampleSynth">🚶 Mẫu: Đi bộ (tạo sẵn — chạy ngay)</button>
+    <button class="btn sec" id="msSampleBvh">🚶 Mẫu: walk_tripo.bvh</button></div>
+  <div class="note">Mẫu "Đi bộ (tạo sẵn)" dựng bằng thủ tục nên luôn chạy được, không cần file. Mẫu "walk_tripo.bvh" là file mẫu duy nhất có trong <span class="mono">samples/</span> của trang. Các file mẫu .fbx/.glb cũ chưa được đưa lên kho nên đã gỡ khỏi trang — muốn dùng file FBX của mình thì bấm "Chọn file FBX / BVH nguồn…" ở trên. File nguồn khác tên xương / khác số xương / khác tư thế nghỉ / khác fps đều mô phỏng được qua map vai trò.</div>
   <div id="msSrcOut"><div class="note">Chưa nạp file nguồn.</div></div>
 
   <h3>2 · Chọn clip nguồn</h3>
@@ -84,7 +84,7 @@
 
   <h3>10 · Tự kiểm</h3>
   <div class="btns"><button class="btn sec" id="msSelf">✓ Chạy tự kiểm (MOCAPSIM.selfCheck)</button>
-    <button class="btn sec" id="msSelfBrowser">✓ Chạy tự kiểm file thật (hòa thượng + 2 FBX mẫu)</button></div>
+    <button class="btn sec" id="msSelfBrowser">✓ Chạy tự kiểm file thật (hòa thượng + mẫu BVH + mẫu tạo sẵn)</button></div>
   <div class="mono" id="msOut" style="white-space:pre-wrap"></div>`;
   tabs.parentNode.appendChild(pane);
 
@@ -160,15 +160,20 @@
   const loadSample = async url => {
     outEsc('Đang tải mẫu ' + url + '…');
     try { renderSource(await MS.loadSourceSample(url)); A.log('Mô phỏng mocap: đã nạp mẫu ' + url); }
-    catch (e) { outEsc('Tải mẫu lỗi: ' + e.message); }
+    catch (e) { outEsc('Tải mẫu lỗi: ' + e.message + ' — hãy bấm "Chọn file FBX / BVH nguồn…" ở trên và chọn file trên máy của bạn, hoặc dùng mẫu "Đi bộ (tạo sẵn)".'); }
   };
-  $('msSampleMix').onclick = () => loadSample('samples/walk_mixamo.fbx');
-  $('msSampleTripo').onclick = () => loadSample('samples/walk_tripo.fbx');
+  const loadSynth = () => {
+    outEsc('Đang dựng mẫu Đi bộ (tạo sẵn)…');
+    try { renderSource(MS.loadSynthSample()); A.log('Mô phỏng mocap: đã nạp mẫu tạo sẵn'); }
+    catch (e) { outEsc('Dựng mẫu lỗi: ' + e.message); }
+  };
+  $('msSampleSynth').onclick = loadSynth;
+  $('msSampleBvh').onclick = () => loadSample('samples/walk_tripo.bvh');
 
   /* ---------- 2–3 · mô phỏng ---------- */
   $('msAll').onclick = () => { document.querySelectorAll('.msClipCk').forEach(c => { c.checked = true; }); };
   $('msGo').onclick = () => {
-    if (!needTarget() || !MS.source()) return outEsc(MS.source() ? '' : 'Chưa nạp file FBX nguồn.');
+    if (!needTarget() || !MS.source()) return outEsc(MS.source() ? '' : 'Chưa nạp file FBX / BVH nguồn.');
     const clip = $('msClip').value; if (!clip) return outEsc('Chưa chọn clip nguồn.');
     try {
       const r = MS.simulate(clip, TS(), settings());
@@ -178,7 +183,7 @@
     } catch (e) { outEsc('Mô phỏng lỗi: ' + e.message); }
   };
   $('msGoAll').onclick = async () => {
-    if (!needTarget() || !MS.source()) return outEsc(MS.source() ? '' : 'Chưa nạp file FBX nguồn.');
+    if (!needTarget() || !MS.source()) return outEsc(MS.source() ? '' : 'Chưa nạp file FBX / BVH nguồn.');
     const names = [...document.querySelectorAll('.msClipCk')].filter(c => c.checked).map(c => c.value);
     if (!names.length) return outEsc('Chưa tick clip nào.');
     $('msBatchProg').textContent = 'Đang mô phỏng 0/' + names.length + '…';
@@ -192,12 +197,15 @@
   };
 
   /* ---------- 4 · so sánh ---------- */
-  $('msCmpSrc').onclick = () => {
-    const r = MS.showSource($('msClip').value || undefined);
+  // BUG 2: showSource/showTarget la async (await setTarget ben trong) nen
+  // handler phai await moi doc duoc ket qua that; khong await thi r.ok
+  // undefined va thong bao hien sai, du viec doi rig van chay ngam.
+  $('msCmpSrc').onclick = async () => {
+    const r = await MS.showSource($('msClip').value || undefined);
     outEsc(r.ok ? `Đang xem NGUỒN: clip "${r.clip}" trên rig nguồn.` : 'Không xem được nguồn: ' + (r.missing || []).join('; '));
   };
-  $('msCmpTgt').onclick = () => {
-    const r = MS.showTarget();
+  $('msCmpTgt').onclick = async () => {
+    const r = await MS.showTarget();
     outEsc(r.ok ? 'Đang xem ĐÍCH: nhân vật đích + clip đã mô phỏng.' : 'Không xem được đích: ' + (r.missing || []).join('; '));
   };
   $('msApply').onclick = () => {
@@ -207,7 +215,7 @@
 
   /* ---------- 7 · vũ khí ---------- */
   $('msWeaponGo').onclick = () => {
-    if (!needTarget() || !MS.source()) return outEsc(MS.source() ? '' : 'Chưa nạp file FBX nguồn.');
+    if (!needTarget() || !MS.source()) return outEsc(MS.source() ? '' : 'Chưa nạp file FBX / BVH nguồn.');
     const clip = $('msClip').value; if (!clip) return outEsc('Chưa chọn clip nguồn.');
     try {
       const r = MS.simulateWeapon(clip, TS(), settings());
@@ -261,7 +269,7 @@
     } catch (e) { outEsc('Tự kiểm lỗi: ' + e.message); }
   };
   $('msSelfBrowser').onclick = async () => {
-    outEsc('Đang tự kiểm bằng file thật (hòa thượng + 2 FBX mẫu)…');
+    outEsc('Đang tự kiểm bằng file thật (hòa thượng + mẫu BVH + mẫu tạo sẵn)…');
     try {
       const r = await MS.selfCheckBrowser();
       outEsc(`Tự kiểm file thật: ${r.pass} PASS / ${r.fail} FAIL / ${r.info} INFO.\n` + r.checks.map(c => `${c.st} · ${c.name} — ${c.value}`).join('\n'));

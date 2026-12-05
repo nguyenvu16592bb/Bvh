@@ -55,7 +55,18 @@ const MOCAPSIM = (() => {
   try { st.history = JSON.parse((typeof localStorage !== 'undefined' && localStorage.getItem(LS_KEY)) || '[]') || []; }
   catch (e) { st.history = []; }
 
-  /* ---------------- nạp nguồn ---------------- */
+  /* ---------------- nạp nguồn ----------------
+     File mẫu trên kho (v8-fix 2026-12-04): trong samples/ của repo CHỈ CÓ
+     walk_tripo.bvh — các file .fbx/.glb mẫu chưa được đưa lên kho nên KHÔNG
+     được trỏ cứng vào chúng nữa (từng gây HTTP 404 trên trang live).
+     • .bvh: đọc bằng BVH.parse (04) rồi đổi cm → m (BVH ghi theo cm,
+       BVH.write dùng scale 100; trang dùng mét) — gồm cả vị trí gốc theo
+       frame — và đặt vị trí nghỉ của gốc = frame 0 (BVH ghi gốc ở OFFSET 0,
+       nếu không retarget tính nhầm chiều cao hông thành root motion);
+       rồi tính lại ibm.
+     • .glb/.fbx: IMPORT.parseBuffer như trước.
+     • Mẫu tạo sẵn: loadSynthSample() dựng clip Đi bộ bằng thủ tục
+       (synthSourceAnim, đã dùng trong selfCheck) — luôn chạy, không cần file. */
   function sourceSummary() {
     if (!st.source) return null;
     const sc = st.source.sc;
@@ -64,7 +75,32 @@ const MOCAPSIM = (() => {
       clips: (sc.anims || []).map(a => ({ name: a.name, frames: a.n, fps: a.fps, dur: +(a.n / a.fps).toFixed(2) })),
       rolesFound: Object.keys(SK.roles(sc)).length };
   }
+  function normalizeBVH(sc) {
+    for (const nd of sc.nodes) if (nd.t) nd.t = nd.t.map(v => v / 100);
+    for (const a of sc.anims || []) for (const tr of a.tracks.values())
+      if (tr.t) for (let i = 0; i < tr.t.length; i++) tr.t[i] /= 100;
+    // BVH ghi gốc ở OFFSET 0,0,0 và dồn toàn bộ chiều cao hông vào kênh vị
+    // trí — tư thế nghỉ của file vì vậy có hông ở Y=0, khiến retarget tính
+    // nhầm cả chiều cao hông thành root motion (bàn chân đích lơ lửng ~700 mm).
+    // Đặt vị trí nghỉ của gốc = vị trí frame 0 để nghỉ khớp với clip.
+    outer: for (const a of sc.anims || []) for (const [j, tr] of a.tracks) {
+      if (tr.t) { sc.nodes[j].t = [tr.t[0], tr.t[1], tr.t[2]]; break outer; }
+    }
+    const W = SK.worldRest(sc); sc.ibm = sc.joints.map(j => M.m4inv(W[j]));
+    return sc;
+  }
   async function loadSourceBuffer(buf, name) {
+    if (/\.bvh$/i.test(name || '')) {
+      if (typeof BVH === 'undefined' || typeof BVH.parse !== 'function')
+        return { ok: false, missing: ['chưa có BVH.parse để đọc file .bvh'] };
+      let sc;
+      try { sc = BVH.parse(new TextDecoder('utf-8').decode(buf)); }
+      catch (e) { return { ok: false, missing: ['không đọc được file BVH "' + name + '": ' + e.message] }; }
+      sc.name = (name || 'bvh').replace(/\.[^.]+$/, '');
+      normalizeBVH(sc);
+      st.source = { sc, name: sc.name, fileName: name };
+      return { ok: true, ...sourceSummary() };
+    }
     if (typeof IMPORT === 'undefined' || typeof IMPORT.parseBuffer !== 'function')
       return { ok: false, missing: ['chưa có IMPORT.parseBuffer'] };
     const { sc } = await IMPORT.parseBuffer(buf, name, {});
@@ -75,11 +111,26 @@ const MOCAPSIM = (() => {
     const buf = await file.arrayBuffer();
     return loadSourceBuffer(buf, file.name);
   }
+  const PICK_HINT = 'Hãy bấm "Chọn file FBX / BVH nguồn…" ở trên và chọn file trên máy của bạn.';
   async function loadSourceSample(url) {
-    const res = await fetch(url);
-    if (!res.ok) return { ok: false, missing: ['không tải được ' + url + ' (HTTP ' + res.status + ')'] };
+    let res;
+    try { res = await fetch(url); }
+    catch (e) { return { ok: false, missing: ['không tải được ' + url + ' (' + (e.message || 'lỗi mạng') + '). ' + PICK_HINT] }; }
+    if (!res.ok) return { ok: false, notFound: res.status === 404,
+      missing: ['File mẫu "' + url + '" chưa có trên trang (máy chủ báo HTTP ' + res.status + ') — file này chưa được đưa lên kho. ' + PICK_HINT] };
     const buf = await res.arrayBuffer();
     return loadSourceBuffer(buf, url.split('/').pop());
+  }
+  /* Mẫu Đi bộ tạo sẵn bằng thủ tục (dùng đúng synthSourceAnim của selfCheck):
+     luôn chạy được, không cần file — nút mẫu chính sau khi 2 file .fbx mẫu
+     bị gỡ khỏi trang vì chưa có trên kho. */
+  function loadSynthSample() {
+    if (typeof RIG === 'undefined' || typeof POSE === 'undefined' || typeof SK === 'undefined')
+      return { ok: false, missing: ['chưa có RIG/POSE/SK để dựng mẫu tạo sẵn'] };
+    const src = RIG.build(RIG.defaults('normal'), 'mixamo', false);
+    src.anims = [synthSourceAnim(src)];
+    st.source = { sc: src, name: 'synth-mixamo', fileName: 'Đi bộ (tạo sẵn)' };
+    return { ok: true, ...sourceSummary() };
   }
   function listSourceClips() { return st.source ? (st.source.sc.anims || []).map(a => a.name) : []; }
   function findClip(sc, name) {
@@ -464,22 +515,32 @@ const MOCAPSIM = (() => {
 
   /* ---------------- xem trước so sánh nguồn ↔ đích ----------------
      Đổi target tạm thời (giữ lại đích cũ + clip cũ để khôi phục). Nút "Xem
-     nguồn" / "Xem đích" trong panel gọi 2 hàm này. */
-  function showSource(clipName) {
+     nguồn" / "Xem đích" trong panel gọi 2 hàm này.
+     BUG 2 (2026-12-04): setTarget() là async — bản cũ gọi mà KHÔNG await,
+     rồi gọi setAnim() ngay; phần đuôi setTarget chạy sau (await VIEW.add)
+     đặt S.anim = null rồi `if (S.take) solveNow()` giải lại take demo cũ
+     ("Mocap" 61f) và ghi đè S.anim → cả 3 nút xuất sau đó đều xuất nhầm
+     clip demo. Sửa ở mức gốc: (1) await setTarget, (2) truyền
+     { skipAutoSolve: true } để setTarget không giải lại take cũ khi chỉ
+     đổi rig để xem trước; setAnim() chạy sau await nên không bị ghi đè. */
+  async function showSource(clipName) {
     const a0 = A(); if (!a0 || !st.source) return { ok: false, missing: ['chưa nạp nguồn'] };
     const clip = findClip(st.source.sc, clipName);
     if (!clip) return { ok: false, missing: ['nguồn không có clip'] };
     if (!st.compareSaved) st.compareSaved = { target: a0.S.target, anim: a0.S.anim };
-    a0.setTarget(st.source.sc);
+    await a0.setTarget(st.source.sc, { skipAutoSolve: true });
     a0.setAnim(clip);
     return { ok: true, view: 'source', clip: clip.name };
   }
-  function showTarget() {
+  async function showTarget() {
     const a0 = A(); if (!a0) return { ok: false, missing: ['chưa có BVHAPP'] };
     if (!st.compareSaved) return { ok: false, missing: ['không có đích đã lưu (chưa bấm "Xem nguồn")'] };
     const saved = st.compareSaved; st.compareSaved = null;
-    if (saved.target) a0.setTarget(saved.target);
-    if (st.last && st.last.anim && a0.S.target === saved.target) a0.setAnim(st.last.anim);
+    if (saved.target) await a0.setTarget(saved.target, { skipAutoSolve: true });
+    // Sau await, S.target chắc chắn là saved.target (setTarget đặt đồng bộ
+    // ở đầu hàm) nên chỉ cần chọn clip: ưu tiên clip vừa mô phỏng, nếu
+    // không có thì khôi phục clip đã lưu lúc bấm "Xem nguồn".
+    if (st.last && st.last.anim) a0.setAnim(st.last.anim);
     else if (saved.anim) a0.setAnim(saved.anim);
     return { ok: true, view: 'target' };
   }
@@ -626,8 +687,9 @@ const MOCAPSIM = (() => {
       return { pass, fail, info, checks: cs };
     }
   }
-  /* Tự kiểm bằng file thật trong trình duyệt: hòa thượng mẫu + 2 FBX mẫu.
-     Chạy riêng (async) để probe gọi sau khi trang tải xong. */
+  /* Tự kiểm bằng file thật trong trình duyệt: hòa thượng mẫu + mẫu BVH thật
+     (samples/walk_tripo.bvh — file duy nhất có trong samples/ của kho) +
+     mẫu Đi bộ tạo sẵn (không cần file). File BVH thiếu thì INFO, không FAIL. */
   async function selfCheckBrowser() {
     const checks = [];
     const mk = (name, stt, value, detail = '') => { checks.push({ name, st: stt, value, detail }); };
@@ -637,11 +699,7 @@ const MOCAPSIM = (() => {
       return { pass: 0, fail: 1, info: 0, checks };
     }
     const monk = a0.monkScene();
-    for (const url of ['samples/walk_mixamo.fbx', 'samples/walk_tripo.fbx']) {
-      let r;
-      try { r = await loadSourceSample(url); } catch (e) { r = { ok: false, missing: [e.message] }; }
-      if (!r.ok) { mk('Mô phỏng mocap (trình duyệt) · nạp ' + url, 'FAIL', (r.missing || []).join('; ')); continue; }
-      mk('Mô phỏng mocap (trình duyệt) · nạp ' + url, 'PASS', r.joints + ' xương · ' + r.clips.map(c => c.name + ' (' + c.frames + 'f)').join(', '));
+    const simClips = r => {
       for (const c of r.clips.slice(0, 2)) {
         let sim;
         try { sim = simulate(c.name, monk, { footLock: true, loopSmooth: 4 }); }
@@ -656,7 +714,15 @@ const MOCAPSIM = (() => {
           sim.measures.seam.maxMm <= 5 ? 'PASS' : sim.measures.seam.maxMm <= 20 ? 'WARN' : 'FAIL',
           'lệch tối đa ' + sim.measures.seam.maxMm + ' mm · ' + sim.measures.seam.maxDeg + '°');
       }
-    }
+    };
+    let rb;
+    try { rb = await loadSourceSample('samples/walk_tripo.bvh'); } catch (e) { rb = { ok: false, missing: [e.message] }; }
+    if (!rb.ok) mk('Mô phỏng mocap (trình duyệt) · nạp samples/walk_tripo.bvh', 'INFO', 'file mẫu chưa có trên trang — ' + (rb.missing || []).join('; '), 'dùng mẫu tạo sẵn bên dưới thay thế');
+    else { mk('Mô phỏng mocap (trình duyệt) · nạp samples/walk_tripo.bvh', 'PASS', rb.joints + ' xương · ' + rb.clips.map(c => c.name + ' (' + c.frames + 'f)').join(', ')); simClips(rb); }
+    let rs;
+    try { rs = loadSynthSample(); } catch (e) { rs = { ok: false, missing: [e.message] }; }
+    if (!rs.ok) mk('Mô phỏng mocap (trình duyệt) · nạp mẫu tạo sẵn (Đi bộ)', 'FAIL', (rs.missing || []).join('; '));
+    else { mk('Mô phỏng mocap (trình duyệt) · nạp mẫu tạo sẵn (Đi bộ)', 'PASS', rs.joints + ' xương · ' + rs.clips.map(c => c.name + ' (' + c.frames + 'f)').join(', ')); simClips(rs); }
     // nguồn chéo: clip Attack/Run của chính hòa thượng làm nguồn cho hòa thượng
     try {
       const atk = (monk.anims || []).find(a => /attack/i.test(a.name)) || (monk.anims || [])[0];
@@ -682,7 +748,7 @@ const MOCAPSIM = (() => {
   }
 
   return { VERSION, ROLES21, ROLE_VI, DEFAULTS, source: () => st.source, last: () => st.last, sourceSummary,
-    loadSourceBuffer, loadSourceFile, loadSourceSample, listSourceClips, findClip,
+    loadSourceBuffer, loadSourceFile, loadSourceSample, loadSynthSample, listSourceClips, findClip,
     buildRoleMap, simulate, simulateAll, simulateWeapon, detectSourceWeapon,
     measureFootContact, measureSeam, measureHandPen,
     post: { applyAmplitude, applyChibiCalib, applyFootLock, applyHipLift, trimAnim, resampleAnim, applyLoopSmooth },

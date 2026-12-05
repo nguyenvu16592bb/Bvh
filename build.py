@@ -32,10 +32,10 @@ thanh file rieng. Thu tu nap JS khong doi.
 import glob, os, base64, sys, re
 
 STRICT = '"use strict";\n'
-# [0-8][0-9] — co tinh loai 99_monk_glb.js (file du lieu GLB, nap rieng dau
-# tien, KHONG duoc noi vao bundle JS keo trung lap base64 2,1 MB).
-JS_FILES = sorted(glob.glob('src/[0-8][0-9]_*.js'))
 MONK_JS = 'src/99_monk_glb.js'
+# [0-9][0-9] — bao ca 86..93 (V9 IK/FK); loai 99_monk_glb.js (file du lieu GLB,
+# nap rieng dau tien, KHONG duoc noi vao bundle JS keo trung lap base64 2,1 MB).
+JS_FILES = sorted(f for f in glob.glob('src/[0-9][0-9]_*.js') if f != MONK_JS)
 CSS_FILE = 'src/00_shell.css'
 SHELL = 'src/00_shell.html'
 ASSET = 'assets/hoathuong2.glb'

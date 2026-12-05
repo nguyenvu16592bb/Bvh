@@ -6,6 +6,9 @@
    Quy ước:
      • đơn vị: giá trị ghi bằng mét, GlobalSettings.UnitScaleFactor = 100 (1 đơn vị = 100 cm)
      • trục: Y lên, Z trước, X ngang (UpAxis 1, FrontAxis 2, CoordAxis 0)
+     • chuẩn hoá trục nguồn (parse/detectUp): phát hiện trục lên THẬT từ bbox mesh +
+       hướng đầu−hông, KHÔNG tin mù UpAxis khai báo — file Z-up khai Y-up (đầu theo
+       −Z, cao 2,00 m theo Z) được xoay về Y-up TRƯỚC khi map; xem ghi chú ở parse.
      • Lcl Rotation: Euler XYZ (độ), R = Rz·Ry·Rx ; KTime: 46 186 158 000 tick / giây
      • Cluster.Transform = (xương lúc bind)⁻¹ · mesh (= IBM của glTF), TransformLink = xương lúc bind
    =================================================================================== */
@@ -73,11 +76,18 @@ const FBX = (() => {
       if (post && post.some(x => Math.abs(x) > 1e-9)) node.postWarn = true;
       idOf.set(node.fbxId, sc.nodes.length); sc.nodes.push(node); }
     sc.nodes.forEach((n, i) => { const p = parentOf.get(n.fbxId); if (p && idOf.has(p)) { n.parent = idOf.get(p); sc.nodes[n.parent].children.push(i); } });
-    // trục Z-lên → thêm gốc xoay −90° quanh X
-    if (up === 2) { const rootIdx = sc.nodes.length; sc.nodes.push({ name: 'FBX_ZUp_to_YUp', parent: null, children: [], t: [0, 0, 0], r: M.qaxis([1, 0, 0], -Math.PI / 2 * upSign), s: [1, 1, 1] });
-      sc.nodes.forEach((n, i) => { if (i !== rootIdx && n.parent == null) { n.parent = rootIdx; sc.nodes[rootIdx].children.push(i); } }); }
-    // xương = LimbNode + node được cluster tham chiếu
-    const W = SK.worldRest(sc); const jointSet = new Set(); const ibmOf = new Map();
+    // ---- chuẩn hoá trục lên (BUG 1 — 2026-12-04) ----
+    // File khai UpAxis=Y nhưng dữ liệu thật là Z-up, đầu nằm theo −Z: mesh cao 2,00 m
+    // theo Z, trục Y chỉ 0,82 m. Tin mù khai báo làm retarget nằm ngang (Hips Y hằng
+    // 0,611 m, Head Y ≈ Hips Y). Phát hiện trục thật từ HÌNH HỌC, không tin khai báo:
+    // trục dài nhất của bbox mesh lớn nhất (toạ độ file) + hướng giải phẫu đầu−hông
+    // ở tư thế nghỉ — xương nói rõ trục nào là "lên" (đầu−hông trội ≥60%) thì tin
+    // xương hơn bbox mesh (tư thế T: sải tay có thể dài hơn chiều cao, bbox sẽ chỉ
+    // nhầm sang X). DẤU của trục quan trọng: đầu ở −Z thì xoay +90° quanh X;
+    // Rx(−90°) như nhánh Z-up cũ sẽ lộn ngược nhân vật (đo: Hips Y −0,661 m).
+    // Thêm gốc xoay đưa trục thật về +Y (app dùng Y-up), TRƯỚC khi map/retarget.
+    const Wf = SK.worldRest(sc); // toạ độ file, chưa có gốc xoay
+    const jointSet = new Set(); const ibmOf = new Map();
     const geoms = [...objs.values()].filter(o => o.name === 'Geometry' && o.props[2] === 'Mesh');
     const clustersOfSkin = skinId => (kidsOf.get(skinId) || []).map(id => objs.get(id)).filter(o => o && o.name === 'Deformer' && o.props[2] === 'Cluster');
     const boneOfCluster = cl => { const k = (kidsOf.get(Number(cl.props[0])) || []).find(id => idOf.has(id)); return k == null ? null : idOf.get(k); };
@@ -93,10 +103,42 @@ const FBX = (() => {
     }
     // giữ thứ tự cha trước con
     sc.joints = SK.order(sc).filter(i => jointSet.has(i));
+    const detectUp = () => {
+      let meshAxis = -1;
+      let best = null; for (const mi of meshInfos) { const Vc = child(mi.geo, 'Vertices'); const n = Vc ? Vc.props[0].length / 3 : 0; if (n > 0 && (!best || n > best.n)) best = { ...mi, n }; }
+      if (best) { const V = child(best.geo, 'Vertices').props[0]; const Wm = best.meshNode != null ? Wf[best.meshNode] : M.m4I();
+        const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+        for (let v = 0; v < V.length; v += 3) { const p = M.m4pt(Wm, [V[v] * toM, V[v + 1] * toM, V[v + 2] * toM]);
+          for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], p[c]); hi[c] = Math.max(hi[c], p[c]); } }
+        const ext = hi.map((x, c) => x - lo[c]); meshAxis = ext.indexOf(Math.max(...ext)); if (Math.max(...ext) < 1e-6) meshAxis = -1; }
+      let skelAxis = -1, skelSign = 1, skelDom = 0;
+      try { const R = SK.roles(sc); if (R.head != null && R.hips != null) { const d = M.sub(M.m4pos(Wf[R.head]), M.m4pos(Wf[R.hips])); const L = M.len(d);
+          if (L > 1e-6) { skelAxis = [0, 1, 2].reduce((a, c) => Math.abs(d[c]) > Math.abs(d[a]) ? c : a, 0); skelDom = Math.abs(d[skelAxis]) / L; skelSign = d[skelAxis] >= 0 ? 1 : -1; } } } catch (e) { /* không có vai trò đầu/hông: dùng bbox mesh */ }
+      if (meshAxis < 0) return skelAxis >= 0 ? { axis: skelAxis, sign: skelSign } : null;
+      if (skelAxis >= 0 && skelDom >= 0.6) return { axis: skelAxis, sign: skelSign };
+      return { axis: meshAxis, sign: skelAxis === meshAxis ? skelSign : 1 };
+    };
+    const upDet = detectUp();
+    const upAxis = upDet ? upDet.axis : up, upSignEff = upDet ? upDet.sign : upSign;
+    const upCorrected = !!upDet && (upDet.axis !== up || upDet.sign !== upSign);
+    const upLabel = (upSignEff < 0 ? '-' : '+') + ['X', 'Y', 'Z'][upAxis];
+    // gốc xoay đưa trục lên thật về +Y (giữ nguyên hành vi cũ cho file khai Z-up đúng:
+    // +Z → Rx(−90°); −Z → Rx(+90°); ±X → Rz(±90°); −Y → Rx(180°))
+    if (upAxis !== 1 || upSignEff !== 1) {
+      const q = upAxis === 1 ? M.qaxis([1, 0, 0], Math.PI) : upAxis === 2 ? M.qaxis([1, 0, 0], -Math.PI / 2 * upSignEff) : M.qaxis([0, 0, 1], Math.PI / 2 * upSignEff);
+      const rootIdx = sc.nodes.length; sc.nodes.push({ name: 'FBX_Up_to_YUp', parent: null, children: [], t: [0, 0, 0], r: q, s: [1, 1, 1] });
+      sc.nodes.forEach((n, i) => { if (i !== rootIdx && n.parent == null) { n.parent = rootIdx; sc.nodes[rootIdx].children.push(i); } });
+    }
+    // xương = LimbNode + node được cluster tham chiếu
+    const W = SK.worldRest(sc);
     const jIndex = new Map(sc.joints.map((j, k) => [j, k]));
     sc.ibm = sc.joints.map(j => { if (ibmOf.has(j)) { const m = ibmOf.get(j);
-      // IBM trong FBX là mesh→xương ở hệ toạ độ của mesh; mesh ở gốc nhưng gốc có thể có xoay Z-up → nhân thêm
-      return up === 2 ? M.m4mul(m, M.m4inv(W[sc.nodes.length - 1])) : m; } return M.m4inv(W[j]); });
+      // IBM trong FBX là mesh→xương ở hệ toạ độ FILE (Cluster.Transform = bone⁻¹·mesh,
+      // đã đo khớp 0,0000); gốc xoay trục (nếu có) đã nằm trong W[j] nên IBM giữ
+      // nguyên — nhân thêm R⁻¹ như code cũ làm mesh không theo xương (đo: SK.height
+      // 0,82 m thay vì 2,00 m, mesh nằm phẳng trong khi xương đứng). Không có cluster
+      // thì IBM = nghịch đảo thế giới lúc bind ở hệ FILE (Wf), không phải W (app).
+      return m; } return M.m4inv(Wf[j]); });
     // mesh
     const matOfModel = mid => { const mats = []; for (const c of conns) if (c.dst === mid) { const o = objs.get(c.src); if (o && o.name === 'Material') mats.push(o); } return mats; };
     const texOf = matId => { for (const c of conns) if (c.dst === matId && c.type === 'OP' && /Diffuse|BaseColor/i.test(c.prop || '')) { const tx = objs.get(c.src); if (!tx) continue;
@@ -154,7 +196,7 @@ const FBX = (() => {
         tracks.set(node, tr); }
       sc.anims.push({ name: objName(st.props[1]).replace(/^.*\|/, ''), fps, n, tracks });
     }
-    sc.extra.fbx = { version, unit: usf, up };
+    sc.extra.fbx = { version, unit: usf, up, upDetected: upLabel, upCorrected };
     return sc;
   }
 

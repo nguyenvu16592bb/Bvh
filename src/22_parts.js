@@ -18,7 +18,8 @@ const PARTS = (() => {
   const ROLE = r => /^(head|neck)$/.test(r) ? 'head' : /^(hips|spine|chest)$/.test(r) ? 'torso' : /^(shoulder|upperarm|lowerarm|hand)_([LR])$/.test(r) ? 'arm_' + r.slice(-1) : /^(upperleg|lowerleg|foot|toe)_([LR])$/.test(r) ? 'leg_' + r.slice(-1) : null;
   /* phân loại xương */
   /* rig không có tên chuẩn: phân theo cấu trúc cây — cột sống = nhánh vươn cao nhất; nhánh rẽ đi xuống = chân, ngang = tay; trên điểm rẽ tay = đầu */
-  function topo(sc) { const W = SK.worldRest(sc), js = new Set(sc.joints), part = new Map(), why = new Map(); const kids = j => sc.nodes[j].children.filter(c => js.has(c)); const y = j => M.m4pos(W[j])[1];
+  function topo(sc) { if (!sc.joints.length) return { part: new Map(), why: new Map() }; /* file chưa rig: không có gốc để leo cây (trước đây roots rỗng → root undefined → kids(root) đọc .children của undefined) */
+    const W = SK.worldRest(sc), js = new Set(sc.joints), part = new Map(), why = new Map(); const kids = j => sc.nodes[j].children.filter(c => js.has(c)); const y = j => M.m4pos(W[j])[1];
     const sub = new Map(); const walk = j => { let n = 1, top = y(j), lo = y(j), sx = M.m4pos(W[j])[0], cnt = 1; for (const c of kids(j)) { const r = walk(c); n += r.n; top = Math.max(top, r.top); lo = Math.min(lo, r.lo); sx += r.sx; cnt += r.cnt; } const o = { n, top, lo, sx, cnt }; sub.set(j, o); return o; };
     const roots = sc.joints.filter(j => !js.has(sc.nodes[j].parent)); roots.forEach(walk); let root = roots.reduce((a, b) => sub.get(b).n > sub.get(a).n ? b : a, roots[0]);
     while (kids(root).length === 1 && sub.get(kids(root)[0]).n > 3 && kids(kids(root)[0]).length <= 1 && sub.get(root).n === sub.get(kids(root)[0]).n + 1 && y(kids(root)[0]) < y(root) + 1e-9) root = kids(root)[0];

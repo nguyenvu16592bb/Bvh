@@ -143,7 +143,10 @@ const VIEW = (() => {
         L.push([i * 0.25, g0, -2.5, ...c], [i * 0.25, g0, 2.5, ...c], [-2.5, g0, i * 0.25, ...c], [2.5, g0, i * 0.25, ...c]); }
       L.push([0, g0, 0, 0.9, 0.3, 0.3, 1], [0.3, g0, 0, 0.9, 0.3, 0.3, 1], [0, g0, 0, 0.3, 0.5, 0.95, 1], [0, g0, 0.3, 0.3, 0.5, 0.95, 1]); }
     const Lt = [];   // vẽ trên cùng
-    if (opts.skeleton) for (const it of items) { if (!it.visible || !it.W) continue; const js = new Set(it.sc.joints); const H = it.hgt || (it.hgt = SK.height(it.sc).h || 1);
+    if (opts.skeleton) for (const it of items) { if (!it.visible || !it.W) continue;
+      /* V9 (đội B, CTRLBONES.HOOK_SPEC 4): xương deform đang bị ẩn thì bỏ qua khung xương của item này (mesh vẫn vẽ ở khối trên) */
+      if (it.sc.ctrlbones && typeof CTRLBONES !== 'undefined' && !CTRLBONES.deformVisible(it.sc)) continue;
+      const js = new Set(it.sc.joints); const H = it.hgt || (it.hgt = SK.height(it.sc).h || 1);
       const pc = it.sc._partCol, hid = it.sc._partHide; for (const j of it.sc.joints) { const p = it.sc.nodes[j].parent; if (p == null || !js.has(p)) continue; const kj = it.sc._jk ? it.sc._jk.get(j) : -1; if (hid && pc && kj >= 0 && pc[kj * 4 + 3] < 0.5) continue; const a = M.add(M.m4pos(it.W[p]), it.offset), b = M.add(M.m4pos(it.W[j]), it.offset);
         const s = SK.sideOf(it.sc.nodes[j].name); const sel = opts.selJoint === p && opts.selItem === it; let c = s === 'L' ? [0.3, 0.85, 1, 1] : s === 'R' ? [1, 0.55, 0.3, 1] : [0.95, 0.9, 0.4, 1]; if (opts.partColor && pc && kj >= 0) c = [pc[kj * 4], pc[kj * 4 + 1], pc[kj * 4 + 2], 1]; if (sel) c = [1, 1, 1, 1];
         if (opts.boneStyle === 'octa') { const d = M.sub(b, a), l = M.len(d); if (l < 1e-6) continue; const dn = M.scl(d, 1 / l); let u = Math.abs(dn[1]) < 0.9 ? M.norm(M.cross(dn, [0, 1, 0])) : M.norm(M.cross(dn, [1, 0, 0])); const v = M.cross(dn, u);

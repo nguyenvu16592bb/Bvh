@@ -24,7 +24,7 @@
         </div>
         <div class="modes" id="modes">
           <button data-m="view" class="on" title="Xem / chọn (V)">👁 Xem</button><button data-m="fk" title="FK: xoay xương (R)">⟳ FK</button><button data-m="ik" title="IK: kéo đầu chi (G)">✥ IK</button>
-          <button data-m="root" title="Dời gốc / hông (T)">⇕ Gốc</button><button data-m="bone" title="Chỉnh vị trí khớp lúc nghỉ (B)">🦴 Khớp</button><button data-m="paint" title="Cọ vẽ weight (P)">🖌 Cọ</button><button data-m="shape" title="Sửa hình điều khiển (H)">◇ Hình</button>
+          <button data-m="root" title="Dời gốc / hông (T)">⇕ Gốc</button><button data-m="bone" title="Chỉnh vị trí khớp lúc nghỉ (B)">🦴 Khớp</button><button data-m="paint" title="Cọ vẽ weight (P)">🖌 Cọ</button><button data-m="shape" title="Sửa hình điều khiển (H)">◇ Hình</button><button data-m="ctrl" title="Xương CTRL: chạm hình để chọn, kéo để dời xương tương ứng (C)">◎ CTRL</button><button data-m="ikpole" title="Kéo pole: chạm chấm cực để kéo, giải lại IK 2 xương">🎯 Pole</button>
           <span class="sep"></span><button id="bUndoV" title="Hoàn tác (Ctrl+Z)">↶</button><button id="bRedoV" title="Làm lại (Ctrl+Y)">↷</button>
         </div>
         <div class="camv" id="camv"><button data-v="front">Trước</button><button data-v="back">Sau</button><button data-v="left">Trái</button><button data-v="right">Phải</button><button data-v="top">Trên</button><button data-v="persp">3D</button><button data-v="ortho">Ortho</button><button data-v="sel">Chọn ⌖</button></div>
@@ -547,6 +547,8 @@ FBX: Lcl Rotation XYZ: R = Rz·Ry·Rx (độ),  KTime = giây × 46 186 158 000,
 <script src="src/67_autogenmesh.js"></script>
 <script src="src/68_ui_autogenmesh.js"></script>
 <script src="src/69_ui_topbar.js"></script>
+<script src="src/70_ikfkblend.js"></script>
+<script src="src/71_ui_ikfkblend.js"></script>
 <script src="src/72_autogenweight.js"></script>
 <script src="src/73_legclipfix.js"></script>
 <script src="src/74_weapons.js"></script>
@@ -561,5 +563,13 @@ FBX: Lcl Rotation XYZ: R = Rz·Ry·Rx (độ),  KTime = giây × 46 186 158 000,
 <script src="src/83_ui_bvhexport.js"></script>
 <script src="src/84_rigify_learn.js"></script>
 <script src="src/85_ui_rigify_learn.js"></script>
+<script src="src/86_ctrlbones.js"></script>
+<script src="src/87_ui_ctrlbones.js"></script>
+<script src="src/88_ikpole.js"></script>
+<script src="src/89_ui_ikpole.js"></script>
+<script src="src/90_footlock.js"></script>
+<script src="src/91_ui_footlock.js"></script>
+<script src="src/92_constraints.js"></script>
+<script src="src/93_ui_constraints.js"></script>
 </body>
 </html>

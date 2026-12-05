@@ -27,6 +27,8 @@
    AI. Skeleton Auto Gen AI
    AN. Skeleton AI · đặt khớp theo hình học (Đội H, v8): đo khoảng cách khớp–mesh
        (tay–thân, trục chân, hướng bàn chân) + cổng chặn chốt forceLow
+   V9. IK/FK Control Rig (Đội G, v9): selfCheck của 5 module mới
+       (CTRLBONES/IKPOLE/IKFKBLEND/FOOTLOCK/CONSTRAINTS) trên rig đích
    AJ. Import file chưa rig / không animation (Đội A, v8)
    AK. Import Draco (Đội B, v8): giải mã KHR_draco_mesh_compression, phát hiện Meshopt
    AM. Snapshot (Đội D, v8): ảnh tham chiếu + snapshot trạng thái rig
@@ -848,12 +850,25 @@ const TESTS = (() => {
         rows.push(row('W', `Import GLB/FBX · ${file.split('/').pop()}: 27 xương / 1.931 đỉnh / 1 clip / ${wantType} / test rig ${wantScore}`, ok ? 'PASS' : 'FAIL',
           `${summary.joints} xương · ${summary.verts} đỉnh · ${summary.clips.map(c => c.name + ' ' + c.frames + 'f').join(', ')} · ${summary.rigType.type} · test rig ${tr.score} (${tr.pass}/${tr.warn}/${tr.fail})`));
         return buf;
-      } catch (e) { rows.push(row('W', `Import GLB/FBX · ${file.split('/').pop()}`, 'INFO', 'không đọc được file mẫu qua fetch', e.message + ' — cần --allow-file-access-from-files hoặc chạy qua http; tính năng nhập đã kiểm bằng hòa thượng nhúng sẵn + importFile bên dưới')); return null; }
+      } catch (e) {
+        if (/HTTP 404/.test(e.message)) { rows.push(row('W', `Import GLB/FBX · ${file.split('/').pop()}`, 'INFO', 'file mẫu chưa có trên kho — bỏ qua (HTTP 404)', 'file mẫu .fbx/.glb chưa được đưa lên kho; tính năng nhập đã kiểm bằng hòa thượng nhúng sẵn + importFile bên dưới')); return null; }
+        rows.push(row('W', `Import GLB/FBX · ${file.split('/').pop()}`, 'INFO', 'không đọc được file mẫu qua fetch', e.message + ' — cần --allow-file-access-from-files hoặc chạy qua http; tính năng nhập đã kiểm bằng hòa thượng nhúng sẵn + importFile bên dưới')); return null; }
     };
     const tripoBuf = await checkSample('samples/walk_tripo.glb', 'tripo', 94);
     await checkSample('samples/walk_tripo.fbx', 'tripo', 94);
     await checkSample('samples/walk_mixamo.fbx', 'mixamo', 95);
     await checkSample('samples/walk_mixamo.glb', 'mixamo', 95);
+    // Mẫu BVH duy nhất có thật trong samples/ của kho — phải đọc + parse được cả trên live.
+    try {
+      const rB = await fetch('samples/walk_tripo.bvh');
+      if (!rB.ok) rows.push(row('W', 'Import GLB/FBX · walk_tripo.bvh: file mẫu BVH duy nhất trên kho', 'INFO', 'không đọc được file mẫu qua fetch', 'HTTP ' + rB.status + ' — cần chạy qua http'));
+      else {
+        const scB = BVH.parse(await rB.text());
+        rows.push(row('W', 'Import GLB/FBX · walk_tripo.bvh: 27 xương / 1 clip / 61 frame @ 30 fps',
+          scB.joints.length === 27 && scB.anims.length === 1 && scB.anims[0].n === 61 && Math.abs(scB.anims[0].fps - 30) < 0.01 ? 'PASS' : 'FAIL',
+          scB.joints.length + ' xương · ' + scB.anims.map(a => a.name + ' ' + a.n + 'f @ ' + a.fps + ' fps').join(', ')));
+      }
+    } catch (e) { rows.push(row('W', 'Import GLB/FBX · walk_tripo.bvh', 'INFO', 'không đọc được file mẫu qua fetch', e.message)); }
     const bad = async (buf, name, want) => {
       try { await IMPORT.parseBuffer(buf, name); rows.push(row('W', `Import GLB/FBX · ${name}: phải báo lỗi tiếng Việt`, 'FAIL', 'không báo lỗi')); }
       catch (e) { rows.push(row('W', `Import GLB/FBX · ${name}: báo lỗi tiếng Việt, rig cũ giữ nguyên`, /Không|Chỉ hỗ trợ|vượt giới hạn/.test(e.message) && A.S.target === targetBefore ? 'PASS' : 'FAIL', e.message.slice(0, 120), want)); }
@@ -1375,6 +1390,168 @@ const TESTS = (() => {
     if (!A || !A.RIGIFY) { rows.push(row('AW', 'RIGIFY chưa nạp', 'FAIL', '', 'src/80_rigify.js chưa có trong build')); return; }
     await A.RIGIFY.runTests(rows, row);
   }
+  /* ===================== AZ · Sửa 2 bug v8-fix-2bugs (Đội TÍCH HỢP, 2026-12-04) ============
+     Gộp assert chính từ 2 probe của đội sửa (tools/probe_zup_bug1.mjs,
+     tools/probe_wrongclip_bug2.mjs) thành hàng test trong suite — KHÔNG hạ ngưỡng cũ.
+     BUG 1 (src/05_fbx.js — chuẩn hoá trục Z-up): file hoathuongTL_attack.fbx khai
+     UpAxis=Y nhưng dữ liệu thật là Z-up (đầu theo −Z, cao 2,00 m theo Z, trục Y chỉ
+     0,82 m); trước sửa retarget nằm ngang (Hips Y hằng 0,611 m, Head Y ≈ Hips Y).
+     BUG 2 (src/76_mocapsim.js + 77_ui_mocapsim.js + 12_ui.js — xuất nhầm clip):
+     showSource/showTarget gọi setTarget() async mà không await nên đuôi setTarget
+     giải lại take demo cũ ("Mocap" 61f) và ghi đè S.anim → 3 nút xuất sau Xem nguồn/
+     Xem đích đều xuất nhầm clip demo; trước sửa digest đường B = 61f "Mocap".
+     Fixture là file thật trong fbx-test/zup-bug1/ (chỉ có trên HTTP local, KHÔNG đẩy
+     lên kho): thiếu file → hàng INFO "bỏ qua (HTTP 404)" theo mẫu nhóm W, không FAIL
+     oan trên trang live. 13 hàng + 1 TỔNG. */
+  async function runAZ(rows) {
+    const A = window.BVHAPP;
+    const push = (name, status, value, detail = '') => { const r = row('AZ', name, status, value, detail); rows.push(r); return r; };
+    if (!A || !A.MOCAPSIM) { push('MOCAPSIM chưa nạp', 'FAIL', '', 'src/76_mocapsim.js chưa có trong build'); return; }
+    const MS = A.MOCAPSIM, monk = A.S.target;
+    const az = [];
+    const infoSkip = (names, reason) => { for (const n of names) az.push(push(n, 'INFO', 'bỏ qua — ' + reason, 'fixture chưa có trên máy chủ (HTTP 404); kiểm bằng probe trình duyệt')); };
+    // digest nội dung track (FNV-1a trên byte Float32) — giống probe wrongclip:
+    // so được 2 clip có thật sự khác nhau không, kể cả khi file xuất có ID
+    // random / timestamp (FBX.write dùng Math.random + new Date nên md5 thô
+    // không so được giữa 2 lần xuất).
+    const digest = an => {
+      let h = 0x811c9dc5;
+      const mix = u8 => { for (let i = 0; i < u8.length; i++) { h ^= u8[i]; h = Math.imul(h, 0x01000193) >>> 0; } };
+      for (const j of [...an.tracks.keys()].sort((a, b) => a - b)) { const tr = an.tracks.get(j);
+        if (tr.r) mix(new Uint8Array(tr.r.buffer, tr.r.byteOffset, tr.r.byteLength));
+        if (tr.t) mix(new Uint8Array(tr.t.buffer, tr.t.byteOffset, tr.t.byteLength)); }
+      return ('0000000' + h.toString(16)).slice(-8);
+    };
+    // nhân vật đứng thẳng? Head Y − Hips Y > minGap ở f0/72/143 (minGap theo đơn vị: m=0,3 · cm=30)
+    const upright = (sc, anim, minGap) => {
+      const R = SK.roles(sc); if (R.head == null || R.hips == null) return { ok: false, reason: 'không có vai trò head/hips' };
+      let min = 1e9, hipsLo = 1e9, hipsHi = -1e9;
+      for (const f of [0, 72, 143]) { if (f >= anim.n) continue;
+        const W = SK.worldAt(sc, anim, f);
+        const gap = M.m4pos(W[R.head])[1] - M.m4pos(W[R.hips])[1];
+        const hy = M.m4pos(W[R.hips])[1];
+        min = Math.min(min, gap); hipsLo = Math.min(hipsLo, hy); hipsHi = Math.max(hipsHi, hy); }
+      return { ok: min > minGap, minGap: +min.toFixed(3), hipsRange: +(hipsHi - hipsLo).toFixed(3) };
+    };
+    // xuất 3 loại từ (sc, anim) rồi đọc lại: {frames, takeName, digest}
+    const exportAll = async (sc, anim) => {
+      const out = {};
+      const b = MS.exportBVH(sc, anim); if (!b.ok) throw new Error('exportBVH lỗi: ' + (b.missing || []).join('; '));
+      const sb = BVH.parse(b.text); out.bvh = { frames: sb.anims[0].n, takeName: sb.anims[0].name, digest: digest(sb.anims[0]), scBack: sb };
+      const g = MS.exportGLB(sc, anim); if (!g.ok) throw new Error('exportGLB lỗi: ' + (g.missing || []).join('; '));
+      const sg = GLTF.parse(g.bytes.buffer.slice(g.bytes.byteOffset, g.bytes.byteOffset + g.bytes.byteLength));
+      out.glb = { frames: sg.anims[0].n, takeName: sg.anims[0].name, digest: digest(sg.anims[0]), scBack: sg };
+      const f = MS.exportFBX(sc, anim); if (!f.ok) throw new Error('exportFBX lỗi: ' + (f.missing || []).join('; '));
+      const sf = await FBX.parse(f.bytes.buffer.slice(f.bytes.byteOffset, f.bytes.byteOffset + f.bytes.byteLength));
+      out.fbx = { frames: sf.anims[0].n, takeName: sf.anims[0].name, digest: digest(sf.anims[0]), scBack: sf };
+      return out;
+    };
+    const fetchBuf = async f => { const r = await fetch(f); if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); };
+    try {
+      // ---- BUG 1 + BUG 2 trên file Attack (Z-up, 180f) ----
+      let bufA = null;
+      try { bufA = await fetchBuf('fbx-test/zup-bug1/hoathuongTL_attack.fbx'); }
+      catch (e) { if (/HTTP 404/.test(e.message)) infoSkip(['Z-up · phát hiện trục thật "-Z"', 'Z-up · cao nguồn 2,00 m', 'Z-up · nguồn sau parse đứng thẳng', 'Z-up · sau retarget đứng thẳng, Hips Y đổi theo frame', 'Z-up · BVH xuất ra đọc lại vẫn đứng thẳng', 'Z-up · GLB xuất ra đọc lại vẫn đứng thẳng', 'Z-up · FBX xuất ra đọc lại vẫn đứng thẳng', 'Xuất nhầm clip · Xem nguồn đổi đúng rig nguồn + clip gốc 180f', 'Xuất nhầm clip · Xem đích khôi phục đích + clip _Retarget_sim 180f', 'Xuất nhầm clip · xuất sau Xem nguồn/đích = xuất trực tiếp', 'Xuất nhầm clip · xuất sau Áp kết quả cũng đúng clip'], 'thiếu fixture hoathuongTL_attack.fbx (HTTP 404)'); else throw e; }
+      let dA = null, simA = null;
+      if (bufA) {
+        const ld = await MS.loadSourceBuffer(bufA, 'hoathuongTL_attack.fbx');
+        if (!ld.ok) throw new Error('nạp nguồn Attack lỗi: ' + (ld.missing || []).join('; '));
+        const srcA = MS.source().sc, clipA = (srcA.anims || [])[0];
+        const fx = srcA.extra && srcA.extra.fbx ? srcA.extra.fbx : {};
+        const hA = SK.height(srcA).h;
+        az.push(push('Z-up · phát hiện trục thật "-Z"', fx.upDetected === '-Z' && fx.upCorrected === true ? 'PASS' : 'FAIL', `upDetected "${fx.upDetected}" · upCorrected ${fx.upCorrected}`, 'probe_zup_bug1: extra.fbx.upDetected "-Z" (file khai UpAxis=Y nhưng dữ liệu Z-up)'));
+        az.push(push('Z-up · cao nguồn 2,00 m', Math.abs(hA - 2.00) < 0.02 ? 'PASS' : 'FAIL', hA.toFixed(3) + ' m', 'trước sửa chỉ 0,82 m theo Y (tin mù khai báo)'));
+        const upSrc = upright(srcA, clipA, 0.3);
+        az.push(push('Z-up · nguồn sau parse đứng thẳng', upSrc.ok ? 'PASS' : 'FAIL', `Head−Hips ≥ ${upSrc.minGap} m ở f0/72/143`, 'probe_zup_bug1 sourcePose: hipsY 0,37–0,40 · headY 1,07–1,11'));
+        simA = MS.simulate(clipA.name, monk, { footLock: true, loopSmooth: 4 });
+        if (!simA.ok) throw new Error('mô phỏng Attack lỗi: ' + (simA.missing || []).join('; '));
+        const upSim = upright(monk, simA.anim, 0.3);
+        az.push(push('Z-up · sau retarget đứng thẳng, Hips Y đổi theo frame', upSim.ok && upSim.hipsRange > 0.01 && simA.anim.n === 180 ? 'PASS' : 'FAIL', `Head−Hips ≥ ${upSim.minGap} m · Hips Y đổi ${upSim.hipsRange} m · ${simA.anim.n}f`, 'probe_zup_bug1 poseLock: f0 hipsY 0,579 headY 1,131 · f72 0,544/1,088 · f143 0,545/1,089'));
+        dA = await exportAll(monk, simA.anim);
+        for (const k of ['bvh', 'glb', 'fbx']) {
+          const back = dA[k].scBack, an = back.anims[0];
+          const up = upright(back, an, k === 'bvh' ? 30 : 0.3);
+          az.push(push(`Z-up · ${k.toUpperCase()} xuất ra đọc lại vẫn đứng thẳng`, up.ok && dA[k].frames === 180 ? 'PASS' : 'FAIL', `${dA[k].frames}f · Head−Hips ≥ ${up.minGap} ${k === 'bvh' ? 'cm' : 'm'} · take "${dA[k].takeName.slice(0, 30)}"`, 'probe_zup_bug1 reparse: BVH 57,924/113,116 cm · GLB/FBX 0,579/1,131 m ở f0'));
+        }
+        // ---- BUG 2: Xem nguồn → Xem đích → xuất (đọc đúng S.target/S.anim lúc xuất) ----
+        const rSrc = await MS.showSource();
+        az.push(push('Xuất nhầm clip · Xem nguồn đổi đúng rig nguồn + clip gốc 180f', rSrc.ok && A.S.target === srcA && A.S.anim && A.S.anim.n === 180 && /Retarget$/.test(A.S.anim.name) ? 'PASS' : 'FAIL', `target=${A.S.target && A.S.target.name} · anim="${A.S.anim && A.S.anim.name}" ${A.S.anim && A.S.anim.n}f`, 'trước sửa S.anim bị ghi đè sau await setTarget'));
+        const rTgt = await MS.showTarget();
+        az.push(push('Xuất nhầm clip · Xem đích khôi phục đích + clip _Retarget_sim 180f', rTgt.ok && A.S.target === monk && A.S.anim === simA.anim && /Retarget_sim$/.test(A.S.anim.name) && A.S.anim.n === 180 ? 'PASS' : 'FAIL', `target=${A.S.target && A.S.target.name} · anim="${A.S.anim && A.S.anim.name}" ${A.S.anim && A.S.anim.n}f`, 'probe_wrongclip regression.viewToggleAgain'));
+        const dB = await exportAll(A.S.target, A.S.anim);
+        const sameB = ['bvh', 'glb', 'fbx'].every(k => dB[k].digest === dA[k].digest && dB[k].frames === 180);
+        const takeOk = /Retarget_sim$/.test(dB.glb.takeName) && /Retarget_sim$/.test(dB.fbx.takeName);
+        az.push(push('Xuất nhầm clip · xuất sau Xem nguồn/đích = xuất trực tiếp', sameB && takeOk ? 'PASS' : 'FAIL', `BVH ${dB.bvh.digest} · GLB ${dB.glb.digest} · FBX ${dB.fbx.digest} (trực tiếp: ${dA.bvh.digest}/${dA.glb.digest}/${dA.fbx.digest})`, 'trước sửa đường B ra clip demo "Mocap" 61f, digest BVH 8c8bf033 · GLB 747ace2d · FBX 37cb0094'));
+        const rAp = MS.applyToViewport();
+        const dC = await exportAll(A.S.target, A.S.anim);
+        az.push(push('Xuất nhầm clip · xuất sau Áp kết quả cũng đúng clip', rAp.ok && dC.bvh.digest === dA.bvh.digest && dC.bvh.frames === 180 ? 'PASS' : 'FAIL', `BVH ${dC.bvh.digest} (trực tiếp ${dA.bvh.digest}) · ${dC.bvh.frames}f`, 'probe_wrongclip pathC_afterApply'));
+      }
+      // ---- BUG 2: Attack ≠ Run (2 clip khác nhau thật) ----
+      try {
+        const bufR = await fetchBuf('fbx-test/zup-bug1/hoathuong_run.fbx');
+        const ldR = await MS.loadSourceBuffer(bufR, 'hoathuong_run.fbx');
+        if (!ldR.ok) throw new Error('nạp nguồn Run lỗi: ' + (ldR.missing || []).join('; '));
+        const srcR = MS.source().sc, clipR = (srcR.anims || [])[0];
+        const simR = MS.simulate(clipR.name, monk, { footLock: true, loopSmooth: 4 });
+        if (!simR.ok) throw new Error('mô phỏng Run lỗi: ' + (simR.missing || []).join('; '));
+        const dR = await exportAll(monk, simR.anim);
+        if (dA) {
+          const diff = ['bvh', 'glb', 'fbx'].every(k => dR[k].digest !== dA[k].digest);
+          az.push(push('Xuất nhầm clip · Attack ≠ Run', diff && simR.anim.name !== simA.anim.name ? 'PASS' : 'FAIL', `Attack ${dA.bvh.digest}/${dA.glb.digest}/${dA.fbx.digest} · Run ${dR.bvh.digest}/${dR.glb.digest}/${dR.fbx.digest}`, 'probe_wrongclip: Attack BVH ee4e626c · Run BVH 3141fafe (sau sửa); trước sửa cả 2 đường B đều ra "Mocap" 61f'));
+        } else az.push(push('Xuất nhầm clip · Attack ≠ Run', 'INFO', 'bỏ qua — thiếu clip Attack để đối chiếu', 'cần cả 2 fixture attack + run'));
+      } catch (e) {
+        if (/HTTP 404/.test(e.message)) infoSkip(['Xuất nhầm clip · Attack ≠ Run'], 'thiếu fixture hoathuong_run.fbx (HTTP 404)');
+        else throw e;
+      }
+      // ---- Đối chứng Y-up: walk_mixamo.fbx (samples/) vẫn "+Y", không hồi quy ----
+      try {
+        const bufM = await fetchBuf('samples/walk_mixamo.fbx');
+        const scM = await FBX.parse(bufM);
+        const fxM = scM.extra && scM.extra.fbx ? scM.extra.fbx : {};
+        const hM = SK.height(scM).h, clipM = (scM.anims || [])[0];
+        const upM = clipM ? upright(scM, clipM, 0.3) : { ok: false };
+        az.push(push('Đối chứng Y-up · walk_mixamo.fbx vẫn "+Y", không hồi quy', fxM.upDetected === '+Y' && fxM.upCorrected === false && Math.abs(hM - 1.825) < 0.02 && upM.ok ? 'PASS' : 'FAIL', `upDetected "${fxM.upDetected}" · upCorrected ${fxM.upCorrected} · cao ${hM.toFixed(3)} m · đứng thẳng ${upM.ok}`, 'probe_zup_bug1 control: mixamo cao 1,825 m, upDetected "+Y"'));
+      } catch (e) {
+        if (/HTTP 404/.test(e.message)) infoSkip(['Đối chứng Y-up · walk_mixamo.fbx vẫn "+Y", không hồi quy'], 'thiếu fixture samples/walk_mixamo.fbx (HTTP 404)');
+        else throw e;
+      }
+    } finally {
+      try { await A.loadMonk('Walk'); } catch (e) { /* giữ nguyên đích nếu khôi phục lỗi */ }
+    }
+    const nPass = az.filter(r => r.status === 'PASS').length, nFail = az.filter(r => r.status === 'FAIL').length, nInfo = az.filter(r => r.status === 'INFO').length;
+    rows.push(row('AZ', 'Sửa 2 bug (Z-up + xuất nhầm clip) · TỔNG', nFail ? 'FAIL' : nInfo ? 'INFO' : 'PASS', `${nPass} PASS / ${nFail} FAIL / ${nInfo} INFO / ${az.length} hàng`, 'probe_zup_bug1 + probe_wrongclip_bug2'));
+  }
+  /* ===================== V9 · IK/FK Control Rig (Đội G, v9) =====================
+     Gọi selfCheck() của cả 5 module logic mới, mỗi check thành 1 row(), giữ
+     đúng ngưỡng đội cũ đã dùng (snap ≤ 0,5 mm, bake ≤ 0,0005 mm, trượt foot-lock
+     ≤ 2 mm, lún sau FLOOR ≤ 1 mm, pole error theo số hiệu chuẩn). KHÔNG đổi
+     rule/ngưỡng test cũ. Rig kiểm: S.target (hòa thượng mẫu) — rig này chỉ có
+     xương ngón trỏ nên 2 check ngón của CONSTRAINTS (cần Middle/Ring) FAIL do
+     thiếu xương, không phải lỗi module. */
+  async function runV9(rows) {
+    const A = window.BVHAPP;
+    const v9 = [];
+    const push = (name, status, value, detail = '') => { const r = row('V9', name, status, value, detail); rows.push(r); v9.push(r); return r; };
+    const sc = (A && A.S && A.S.target) || null;
+    if (!sc) { push('V9 · có rig để kiểm', 'FAIL', 'chưa có rig (S.target null)'); push('V9 · IK/FK Control Rig · TỔNG', 'FAIL', '0 PASS / 1 FAIL / 1 hàng', 'chưa có S.target'); return; }
+    const rigLbl = `${sc.name || '?'} · ${sc.joints.length} xương`;
+    const mods = [
+      ['CTRLBONES', 'Xương CTRL', typeof CTRLBONES !== 'undefined' ? CTRLBONES : null],
+      ['IKPOLE', 'IK + Pole', typeof IKPOLE !== 'undefined' ? IKPOLE : null],
+      ['IKFKBLEND', 'Blend / Snap / Bake', typeof IKFKBLEND !== 'undefined' ? IKFKBLEND : null],
+      ['FOOTLOCK', 'Foot-lock + FLOOR', typeof FOOTLOCK !== 'undefined' ? FOOTLOCK : null],
+      ['CONSTRAINTS', 'Constraints / Tay', typeof CONSTRAINTS !== 'undefined' ? CONSTRAINTS : null],
+    ];
+    for (const [key, label, mod] of mods) {
+      if (!mod || typeof mod.selfCheck !== 'function') { push(`${label} · module ${key} đã nạp`, 'FAIL', 'thiếu module ' + key + ' (chưa nạp hoặc không có selfCheck)', rigLbl); continue; }
+      let s;
+      try { s = mod.selfCheck(sc); } catch (e) { push(`${label} · selfCheck chạy trọn vẹn`, 'FAIL', e.message, (e.stack || '').split('\n')[1] || ''); continue; }
+      if (!s || !Array.isArray(s.checks)) { push(`${label} · selfCheck trả đủ checks`, 'FAIL', 'selfCheck trả về không đúng dạng', rigLbl); continue; }
+      for (const c of s.checks) push(`${label} · ${c.name}`, c.st || (c.ok ? 'PASS' : 'FAIL'), c.value == null ? '' : c.value, c.detail || '');
+    }
+    const nPass = v9.filter(r => r.status === 'PASS').length, nFail = v9.filter(r => r.status === 'FAIL').length, nInfo = v9.filter(r => r.status === 'INFO').length;
+    rows.push(row('V9', 'IK/FK Control Rig · TỔNG', nFail ? 'FAIL' : nInfo ? 'INFO' : 'PASS', `${nPass} PASS / ${nFail} FAIL / ${nInfo} INFO / ${v9.length} hàng`, 'selfCheck 5 module trên rig ' + rigLbl));
+  }
   /* ===================== AQ · Chân trong clip Walk (Đội U, v8) =====================
      Đo bằng LEGCLIPFIX.measure(sc, walkAnim) trên clip Walk của hòa thượng mẫu.
      Lệch gối đo ở mặt phẳng chính diện (quy ước đội F), KHÔNG dùng khoảng cách 3D
@@ -1569,6 +1746,8 @@ const TESTS = (() => {
     try { await runAY(rows); } catch (e) { rows.push(row('AY', 'Bộ kiểm thử Học Rigify lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runAV(rows); } catch (e) { rows.push(row('AV', 'Bộ kiểm thử Armature lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await runAW(rows); } catch (e) { rows.push(row('AW', 'Bộ kiểm thử Rigify lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runAZ(rows); } catch (e) { rows.push(row('AZ', 'Bộ kiểm thử Sửa 2 bug (Z-up + xuất nhầm clip) lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    try { await runV9(rows); } catch (e) { rows.push(row('V9', 'Bộ kiểm thử IK/FK Control Rig (V9) lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     try { await SNAPSHOT.runTests(rows, row); } catch (e) { rows.push(row('AM', 'Bộ kiểm thử Snapshot lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     rows.push(row('A', 'Tổng thời gian chạy kiểm thử', 'INFO', ((performance.now() - t0) / 1000).toFixed(2) + ' s'));
     progress(1);

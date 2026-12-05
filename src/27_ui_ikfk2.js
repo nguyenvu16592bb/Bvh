@@ -197,8 +197,16 @@
   /* ---------- móc theo frame: áp lớp sống + vẽ cực ---------- */
   S.hooks.push(f => {
     const sc = TS(), it = TI(); if (!sc || !it || it.sc !== sc) return;
-    const live = K.liveOn(sc); if (!live.length || !S.anim) return;
-    try { let p = POSE.evalLayer(sc, S.anim, f, (A.U && A.U.layer) || []); p = K.evalLive(sc, S.anim, f, p); VIEW.poseW(it, POSE.world(p));
+    const live = K.liveOn(sc);
+    /* V9 (đội C): chuỗi IKPOLE đang bật cũng cần vòng này chạy (mặc định bật) — nếu không, pole IK chỉ chạy khi có chuỗi sống IKFK2 */
+    const poleOn = (typeof IKPOLE !== 'undefined' && IKPOLE.chainKeys) ? IKPOLE.chainKeys(sc).filter(k => IKPOLE.isEnabled(sc, k)) : [];
+    if ((!live.length && !poleOn.length) || !S.anim) return;
+    try { let p = POSE.evalLayer(sc, S.anim, f, (A.U && A.U.layer) || []); p = K.evalLive(sc, S.anim, f, p);
+      /* V9 (đội C, IKPOLE.HOOK_SPEC 3): giải IK 2-bone theo cực cho chuỗi đang bật (force:true; chưa đặt đích thì đích = đầu mút hiện tại nên gần như giữ nguyên tư thế) */
+      for (const key of poleOn) { try { IKPOLE.solveChain(sc, p, key, { force: true }); } catch (e) { /* chuỗi lỗi thì giữ pose đã giải */ } }
+      /* V9 (đội F): constraints (copy/limit) sau evalLayer + evalLive, trước khi vẽ */
+      if (typeof CONSTRAINTS !== 'undefined' && CONSTRAINTS.applyConstraints) { try { CONSTRAINTS.applyConstraints(sc, p); } catch (e) { /* constraints lỗi thì giữ pose đã giải */ } }
+      VIEW.poseW(it, POSE.world(p));
       const W = POSE.world(p);
       for (const c of live) { if (!c.target) continue; VIEW.overlay.handles.push([...c.target, 0.3, 0.95, 1, 1]);
         const end = M.m4pos(W[c.joints[c.joints.length - 1]]); VIEW.overlay.lines.push([[...end, 0.3, 0.95, 1, 0.6], [...c.target, 0.3, 0.95, 1, 0.6]]);

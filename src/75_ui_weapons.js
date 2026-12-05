@@ -81,7 +81,7 @@
   <h3>4 · Nhập vũ khí riêng (GLB/FBX)</h3>
   <div class="row"><label class="file" id="wpPick" style="text-align:center;padding:12px;font-size:14px">📂 Chọn file vũ khí .glb / .fbx…<input type="file" id="wpFile" accept=".glb,.fbx" hidden></label></div>
   <div class="btns"><button class="btn" id="wpStaffSample">🪄 Quyền trượng (hòa thượng)</button></div>
-  <div class="note">File riêng: lấy mesh nhiều đỉnh nhất, xoay trục dài về Y, giữ nguyên tỉ lệ (có chỉnh tỉ lệ tay). "Quyền trượng" nạp file chuẩn <span class="mono">samples/quyentruong_chuan.fbx</span> (dài 0,799 m, chuôi Ø ~40 mm, điểm cầm 392 mm từ đuôi) — cần file có trong thư mục samples/ của trang; nếu tải không được thì dùng nút chọn file ở trên.</div>
+  <div class="note">File riêng: lấy mesh nhiều đỉnh nhất, xoay trục dài về Y, giữ nguyên tỉ lệ (có chỉnh tỉ lệ tay). "Quyền trượng" nạp file chuẩn <span class="mono">samples/quyentruong_chuan.fbx</span> (dài 0,799 m, chuôi Ø ~40 mm, điểm cầm 392 mm từ đuôi) — cần file có trong thư mục samples/ của trang; nếu file chưa có trên trang thì dựng quyền trượng tạo sẵn đúng kích thước chuẩn, hoặc dùng nút chọn file ở trên để chọn quyentruong_chuan.fbx.</div>
 
   <h3>5 · Xuất kèm vũ khí</h3>
   <div class="btns"><button class="btn" id="wpExpGlb">⬇ Xuất GLB kèm vũ khí</button>
@@ -264,7 +264,16 @@
     for (const u of urls) {
       try { const res = await fetch(u); if (res.ok) { buf = await res.arrayBuffer(); used = u; break; } } catch (e) { /* thử đường sau */ }
     }
-    if (!buf) return out('Không tải được file chuẩn từ samples/ — kiểm tra thư mục samples/ của trang, hoặc dùng nút chọn file để chọn quyentruong_chuan.fbx.');
+    if (!buf) {
+      // File chuẩn chưa có trên trang (chưa đưa lên kho, cả 2 đường đều 404)
+      // → dựng quyền trượng tạo sẵn đúng kích thước chuẩn (WEAPONS.attach,
+      // không cần file) thay vì dừng ở thông báo.
+      const r2 = W.attach(sc, 'staff', { lenM: 0.7994, gripM: 0.392, hand: $('wpHand').value, handPreset: 'staff', gripAngle: 0 });
+      if (!r2.ok) return out('Không tải được file chuẩn từ samples/ (file chưa có trên trang) và cũng không dựng được quyền trượng tạo sẵn: ' + (r2.missing || []).join('; ') + ' — hoặc dùng nút chọn file để chọn quyentruong_chuan.fbx.');
+      out(`File chuẩn samples/quyentruong_chuan.fbx chưa có trên trang nên đã dựng Quyền trượng (tạo sẵn) đúng kích thước chuẩn: dài ${(r2.lenM * 1000).toFixed(0)} mm · điểm cầm 392 mm từ đuôi · ${r2.verts} đỉnh. Muốn dùng file thật thì bấm nút chọn file ở trên.`);
+      syncSliders(r2); await refresh();
+      return;
+    }
     // ĐÚNG code mẫu V3: gripM/lenM tường minh, keepScale giữ đúng cỡ file
     const r = await W.importWeapon(sc, buf, { filename: 'quyentruong_chuan.fbx', type: 'staff', lenM: 0.7994, gripM: 0.392, keepScale: true, hand: $('wpHand').value, handPreset: 'staff', gripAngle: 0 });
     if (!r.ok) return out('Không gắn được quyền trượng: ' + (r.missing || []).join('; '));

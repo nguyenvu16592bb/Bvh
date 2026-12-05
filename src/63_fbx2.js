@@ -335,6 +335,7 @@ const FBX2 = (() => {
       mesh: e.mesh | 0, joints: e.joints | 0, verts: e.verts | 0, tris: e.tris | 0,
       skinned: !!e.skinned, clips: e.clips | 0,
       result: e.result || 'ok', error: e.error || '',
+      version: e.version | 0, format: e.format || '',
     };
     history.push(ent);
     return ent;
@@ -347,6 +348,460 @@ const FBX2 = (() => {
   function clearHistory() { history.length = 0; }
   function findDuplicate(name, size, hash) {
     return history.find(e => e.name === name && e.size === size && e.hash === hash) || null;
+  }
+
+  /* ---------------- hồ sơ file / xương / texture / take (mới v8-fix) ----------------
+     inspectTree(tree) đọc cây node FBX (nhị phân qua FBX.parseTree, ASCII qua
+     parseAsciiTree) thành hồ sơ chi tiết: phiên bản, phần mềm tạo, trục, đơn vị,
+     số lượng từng loại object, danh sách mesh/xương (kèm da)/vật liệu/texture
+     nhúng/take/clip. Không cần DOM, không dựng scene — chạy được trên cây ASCII
+     lẫn cây nhị phân. checkIntegrity(tree) kiểm toàn vẹn trên cùng cây đó. */
+  const TICKS_PER_SEC = 46186158000;
+  const num = v => (typeof v === 'bigint' ? Number(v) : (typeof v === 'number' ? v : NaN));
+  const objName = s => String(s == null ? '' : s).split('\x00\x01')[0].split('::').pop();
+  function props70Of(n) {
+    const out = {}; const p = child(n, 'Properties70');
+    if (p) for (const k of p.kids) if (k.name === 'P') out[k.props[0]] = k.props.slice(4);
+    return out;
+  }
+  function mimeFromBytes(b) {
+    if (!b || b.length < 4) return '';
+    if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47) return 'image/png';
+    if (b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return 'image/jpeg';
+    if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return 'image/gif';
+    if (b[0] === 0x42 && b[1] === 0x4D) return 'image/bmp';
+    if (b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp';
+    return '';
+  }
+  const MIME_VI = { 'image/png': 'PNG', 'image/jpeg': 'JPEG', 'image/gif': 'GIF', 'image/bmp': 'BMP', 'image/webp': 'WebP' };
+  const TIME_MODES = { 0: 'Mặc định', 1: '120 fps', 2: '100 fps', 3: '60 fps', 4: '50 fps', 5: '48 fps', 6: '30 fps', 7: '29,97 fps (NTSC drop)', 8: '29,97 fps (NTSC)', 9: '25 fps (PAL)', 10: '24 fps (điện ảnh)', 11: 'Tùy chỉnh', 12: '96 fps', 13: '72 fps', 14: '59,94 fps' };
+  function boneGroup(name) {
+    const n = String(name || '');
+    if (/hips|spine|pelvis|chest/i.test(n)) return 'Thân';
+    if (/hand|thumb|index|middle|ring|pinky|finger/i.test(n)) return 'Bàn tay';
+    if (/foot|toe|ankle/i.test(n)) return 'Bàn chân';
+    if (/shoulder|arm|forearm|elbow|wrist/i.test(n)) return 'Tay';
+    if (/upleg|leg|thigh|shin|knee/i.test(n)) return 'Chân';
+    if (/neck|head/i.test(n)) return 'Đầu/cổ';
+    return 'Khác';
+  }
+  function inspectTree(tree, format) {
+    const T = {};
+    for (const n of tree.top) T[n.name] = n;
+    const objs = T.Objects ? T.Objects.kids : [];
+    const byId = new Map(); const dupIds = [];
+    for (const o of objs) { const id = Number(o.props[0]); if (byId.has(id)) dupIds.push(id); byId.set(id, o); }
+    const conns = (T.Connections ? T.Connections.kids : []).filter(c => c.name === 'C')
+      .map(c => ({ type: c.props[0], src: Number(c.props[1]), dst: Number(c.props[2]), prop: c.props[3] || '' }));
+    const kidsOf = new Map(), parentOf = new Map();
+    for (const c of conns) {
+      if (!kidsOf.has(c.dst)) kidsOf.set(c.dst, []);
+      kidsOf.get(c.dst).push(c.src);
+      if (c.type === 'OO') {
+        const s = byId.get(c.src), d = byId.get(c.dst);
+        if (s && s.name === 'Model' && (c.dst === 0 || (d && d.name === 'Model'))) parentOf.set(c.src, c.dst);
+      }
+    }
+    const he = T.FBXHeaderExtension;
+    const creator = he && child(he, 'Creator') ? child(he, 'Creator').props[0] : '';
+    const headerVersion = he && child(he, 'FBXHeaderVersion') ? child(he, 'FBXHeaderVersion').props[0] : null;
+    const gs = T.GlobalSettings ? props70Of(T.GlobalSettings) : {};
+    const g = k => (gs[k] && gs[k][0] != null) ? gs[k][0] : null;
+    const upAxis = g('UpAxis'), upSign = g('UpAxisSign'), frontAxis = g('FrontAxis'), frontSign = g('FrontAxisSign');
+    const usf = g('UnitScaleFactor'), ousf = g('OriginalUnitScaleFactor');
+    const timeMode = g('TimeMode'), customFps = g('CustomFrameRate');
+    const timeSpanStop = num(g('TimeSpanStop'));
+    // đếm từng loại object
+    const byKind = {};
+    for (const o of objs) { const k = o.name + (o.props[2] != null && o.props[2] !== '' ? ':' + o.props[2] : ''); byKind[k] = (byKind[k] || 0) + 1; }
+    // mesh
+    const meshes = [];
+    for (const geo of objs.filter(o => o.name === 'Geometry' && o.props[2] === 'Mesh')) {
+      const V = child(geo, 'Vertices'), PVI = child(geo, 'PolygonVertexIndex');
+      let verts = 0, tris = 0;
+      if (V && V.props[0]) verts = V.props[0].length / 3;
+      if (PVI && PVI.props[0]) {
+        let len = 0;
+        for (const v of PVI.props[0]) { len++; if (v < 0) { tris += Math.max(0, len - 2); len = 0; } }
+      }
+      meshes.push({
+        id: Number(geo.props[0]), name: objName(geo.props[1]), verts, tris,
+        hasNormals: !!child(geo, 'LayerElementNormal'), hasUV: !!child(geo, 'LayerElementUV'),
+        hasMaterial: !!child(geo, 'LayerElementMaterial'),
+        geometryHash: (V && V.props[0] && V.props[0].buffer) ? hashBuffer(V.props[0]) : '',
+      });
+    }
+    // cluster → xương (da)
+    const clusterOfBone = new Map(); // boneModelId → {clusterId, verts, weights}
+    const clusters = [];
+    for (const cl of objs.filter(o => o.name === 'Deformer' && o.props[2] === 'Cluster')) {
+      const cid = Number(cl.props[0]);
+      const I = child(cl, 'Indexes'), W = child(cl, 'Weights');
+      const boneId = (kidsOf.get(cid) || []).find(id => { const b = byId.get(id); return b && b.name === 'Model'; });
+      const ent = { id: cid, name: objName(cl.props[1]), boneId: boneId != null ? boneId : null, boneName: boneId != null ? objName(byId.get(boneId).props[1]) : '',
+        verts: I && I.props[0] ? I.props[0].length : 0, weights: W && W.props[0] ? W.props[0].length : 0,
+        hasTransform: !!child(cl, 'Transform') };
+      clusters.push(ent);
+      if (boneId != null) clusterOfBone.set(boneId, ent);
+    }
+    // xương + cấp bậc
+    const models = objs.filter(o => o.name === 'Model');
+    const bones = [];
+    for (const m of models) {
+      if (m.props[2] !== 'LimbNode' && m.props[2] !== 'Root') continue;
+      const id = Number(m.props[0]);
+      let depth = 0, p = parentOf.get(id); const seen = new Set([id]);
+      while (p && p !== 0 && !seen.has(p) && depth < 100) { seen.add(p); depth++; p = parentOf.get(p); }
+      const cl = clusterOfBone.get(id);
+      bones.push({
+        id, name: objName(m.props[1]), type: m.props[2],
+        parentId: parentOf.get(id) != null ? parentOf.get(id) : null,
+        parentName: parentOf.get(id) && byId.get(parentOf.get(id)) ? objName(byId.get(parentOf.get(id)).props[1]) : '',
+        depth, group: boneGroup(objName(m.props[1])),
+        hasCluster: !!cl, clusterVerts: cl ? cl.verts : 0,
+      });
+    }
+    const boneGroups = {};
+    for (const b of bones) boneGroups[b.group] = (boneGroups[b.group] || 0) + 1;
+    // vật liệu + texture + video nhúng
+    const materials = objs.filter(o => o.name === 'Material').map(m => {
+      const p = props70Of(m);
+      return {
+        id: Number(m.props[0]), name: objName(m.props[1]),
+        shadingModel: child(m, 'ShadingModel') ? child(m, 'ShadingModel').props[0] : '',
+        diffuseColor: p.DiffuseColor ? p.DiffuseColor.slice(0, 3) : null,
+        diffuseFactor: p.DiffuseFactor ? p.DiffuseFactor[0] : null,
+        opacity: p.Opacity ? p.Opacity[0] : null,
+      };
+    });
+    const matById = new Map(materials.map(m => [m.id, m]));
+    const textures = [];
+    for (const t of objs.filter(o => o.name === 'Texture')) {
+      const tid = Number(t.props[0]);
+      const vid = (kidsOf.get(tid) || []).find(id => { const v = byId.get(id); return v && v.name === 'Video'; });
+      const video = vid != null ? byId.get(vid) : null;
+      const ct = video ? child(video, 'Content') : null;
+      const bytes = ct && ct.props[0] && ct.props[0].length ? ct.props[0] : null;
+      const fileName = child(t, 'FileName') ? child(t, 'FileName').props[0] : '';
+      const relName = child(t, 'RelativeFilename') ? child(t, 'RelativeFilename').props[0] : '';
+      const mime = bytes ? mimeFromBytes(bytes) : '';
+      const ext = (String(fileName).split('.').pop() || '').toLowerCase();
+      const mismatch = !!mime && ((ext === 'png' && mime !== 'image/png') || ((ext === 'jpg' || ext === 'jpeg') && mime !== 'image/jpeg'));
+      const usedBy = conns.filter(c => c.type === 'OP' && c.src === tid && matById.has(c.dst))
+        .map(c => ({ material: matById.get(c.dst).name, prop: c.prop }));
+      textures.push({
+        id: tid, name: objName(t.props[1]), fileName, relativeFileName: relName,
+        type: child(t, 'Type') ? child(t, 'Type').props[0] : '',
+        videoId: vid != null ? vid : null, videoName: video ? objName(video.props[1]) : '',
+        embedded: !!bytes, bytes: bytes ? bytes.length : 0, data: bytes || null, mime, mimeVi: MIME_VI[mime] || '',
+        ext, mismatch, usedBy,
+      });
+    }
+    // clip (AnimationStack) + take
+    const stacks = objs.filter(o => o.name === 'AnimationStack').map(st => {
+      const sid = Number(st.props[0]);
+      const p = props70Of(st);
+      const stop = num(p.LocalStop ? p.LocalStop[0] : NaN);
+      const durationSec = isFinite(stop) ? stop / TICKS_PER_SEC : 0;
+      const layers = (kidsOf.get(sid) || []).filter(id => byId.get(id) && byId.get(id).name === 'AnimationLayer');
+      let curveNodes = 0; const cnIds = new Set();
+      for (const L of layers) for (const id of (kidsOf.get(L) || [])) if (byId.get(id) && byId.get(id).name === 'AnimationCurveNode') { curveNodes++; cnIds.add(id); }
+      const curves = conns.filter(c => c.type === 'OP' && cnIds.has(c.dst) && byId.get(c.src) && byId.get(c.src).name === 'AnimationCurve').length;
+      return {
+        id: sid, name: objName(st.props[1]), localStopTicks: isFinite(stop) ? stop : 0,
+        durationSec, frames24: Math.round(durationSec * 24), frames30: Math.round(durationSec * 30),
+        layers: layers.length, curveNodes, curves,
+      };
+    });
+    const takesNode = T.Takes;
+    const takes = {
+      current: takesNode && child(takesNode, 'Current') ? child(takesNode, 'Current').props[0] : '',
+      list: takesNode ? childs(takesNode, 'Take').map(tk => {
+        const lt = child(tk, 'LocalTime');
+        const s0 = lt ? num(lt.props[0]) : 0, s1 = lt ? num(lt.props[1]) : 0;
+        return { name: tk.props[0], startSec: isFinite(s0) ? s0 / TICKS_PER_SEC : 0, stopSec: isFinite(s1) ? s1 / TICKS_PER_SEC : 0, durationSec: (isFinite(s0) && isFinite(s1)) ? (s1 - s0) / TICKS_PER_SEC : 0 };
+      }) : [],
+    };
+    const doc = T.Documents ? child(T.Documents, 'Document') : null;
+    const activeStack = doc ? (props70Of(doc).ActiveAnimStackName ? props70Of(doc).ActiveAnimStackName[0] : '') : '';
+    const fmt = format || 'binary';
+    return {
+      format: fmt, formatVi: fmt === 'ascii' ? 'Văn bản (ASCII)' : 'Nhị phân (Binary)',
+      version: tree.version, creator, headerVersion,
+      upAxis, upSign, frontAxis, frontSign,
+      upAxisVi: upAxis === 1 ? 'Y lên' : upAxis === 2 ? 'Z lên' : (upAxis == null ? 'không rõ' : 'trục ' + upAxis),
+      frontAxisVi: frontAxis === 2 ? 'Z trước' : frontAxis === 1 ? 'Y trước' : (frontAxis == null ? 'không rõ' : 'trục ' + frontAxis),
+      unitScaleFactor: usf, originalUnitScaleFactor: ousf,
+      unitVi: usf == null ? 'không rõ' : usf === 100 ? 'mét (1 đơn vị = 1 m)' : usf === 1 ? 'cm (1 đơn vị = 1 cm)' : ('1 đơn vị = ' + usf + ' cm'),
+      timeMode, timeModeVi: timeMode != null ? (TIME_MODES[timeMode] || ('chế độ ' + timeMode)) : 'không rõ',
+      customFrameRate: customFps, timeSpanSec: isFinite(timeSpanStop) ? timeSpanStop / TICKS_PER_SEC : 0,
+      objects: objs.length, connections: conns.length, byKind, dupIds,
+      meshes, bones, boneGroups, clusters, materials, textures, stacks, takes, activeStack,
+      counts: {
+        models: models.length, geometries: meshes.length,
+        materials: materials.length, textures: textures.length,
+        videosEmbedded: textures.filter(t => t.embedded).length,
+        skins: objs.filter(o => o.name === 'Deformer' && o.props[2] === 'Skin').length,
+        clusters: clusters.length, stacks: stacks.length,
+        layers: objs.filter(o => o.name === 'AnimationLayer').length,
+        curveNodes: objs.filter(o => o.name === 'AnimationCurveNode').length,
+        curves: objs.filter(o => o.name === 'AnimationCurve').length,
+        poses: objs.filter(o => o.name === 'Pose').length,
+      },
+      _byId: byId, _conns: conns, _kidsOf: kidsOf,
+    };
+  }
+  async function inspectBuffer(buf) {
+    const fmt = detectFormat(buf);
+    if (fmt === 'binary') {
+      if (typeof FBX === 'undefined' || typeof FBX.parseTree !== 'function') throw new Error('Trang chưa nạp module FBX (05_fbx.js) — tải lại trang rồi nhập lại.');
+      const tree = await FBX.parseTree(buf);
+      return { format: 'binary', tree, inspect: inspectTree(tree, 'binary') };
+    }
+    if (fmt === 'ascii') {
+      const tree = parseAscii(buf);
+      return { format: 'ascii', tree, inspect: inspectTree(tree, 'ascii') };
+    }
+    throw new Error('Không nhận ra định dạng FBX — file không bắt đầu bằng "Kaydara FBX Binary" và không chứa khối "FBXHeaderExtension" (có thể là file .glb hoặc file đã bị cắt dở).');
+  }
+
+  /* ---------------- kiểm toàn vẹn file ----------------
+     Chạy trên cây node (không cần dựng scene): tham chiếu treo, id trùng, mesh
+     thiếu đỉnh/chỉ số, cluster thiếu weight, curve lệch KeyTime/KeyValueFloat,
+     texture sai đuôi file, video chỉ có đường dẫn ngoài, xương không có da,
+     take/clip rỗng. Mức: ok (đạt) / info (ghi chú) / warn (cảnh báo) / fail (lỗi). */
+  function checkIntegrity(tree, insp, measure) {
+    const ins = insp || inspectTree(tree);
+    const out = [];
+    const push = (level, code, msg) => out.push({ level, code, msg });
+    const byId = ins._byId, conns = ins._conns, kidsOf = ins._kidsOf;
+    // phiên bản
+    if (ins.version >= 7000 && ins.version <= 8000) push('ok', 'version', `Phiên bản FBX ${ins.version} (7.x) — đọc được.`);
+    else push('warn', 'version', `Phiên bản FBX ${ins.version} lạ (ngoài 7000–8000) — có thể đọc thiếu.`);
+    // kết nối treo / id trùng
+    const dangling = conns.filter(c => (c.dst !== 0 && !byId.has(c.dst)) || !byId.has(c.src));
+    if (dangling.length) push('fail', 'dangling-conn', `${dangling.length} kết nối trỏ tới object không tồn tại (vd. ${dangling[0].src} → ${dangling[0].dst}) — file có thể bị cắt dở.`);
+    else push('ok', 'dangling-conn', `Kết nối: ${conns.length} kết nối, không có tham chiếu treo.`);
+    if (ins.dupIds.length) push('fail', 'dup-id', `${ins.dupIds.length} id object bị trùng (${ins.dupIds.slice(0, 3).join(', ')}) — file hỏng.`);
+    // mesh
+    let meshFail = 0, meshWarn = 0;
+    for (const m of ins.meshes) {
+      if (!m.verts || !m.tris) { meshFail++; continue; }
+    }
+    const T = {}; for (const n of tree.top) T[n.name] = n;
+    const objs = T.Objects ? T.Objects.kids : [];
+    for (const geo of objs.filter(o => o.name === 'Geometry' && o.props[2] === 'Mesh')) {
+      const V = child(geo, 'Vertices'), PVI = child(geo, 'PolygonVertexIndex');
+      if (!V || !V.props[0] || !V.props[0].length || !PVI || !PVI.props[0] || !PVI.props[0].length) { meshFail++; continue; }
+      if (V.props[0].length % 3) meshFail++;
+      const pvi = PVI.props[0];
+      if (pvi[pvi.length - 1] >= 0) meshWarn++;
+    }
+    if (meshFail) push('fail', 'mesh-broken', `${meshFail} mesh thiếu đỉnh/chỉ số đa giác hoặc số đỉnh không chia hết cho 3.`);
+    else if (ins.meshes.length) push('ok', 'mesh-broken', `${ins.meshes.length} mesh có đủ đỉnh + chỉ số đa giác (${ins.meshes.reduce((s, m) => s + m.verts, 0)} đỉnh).`);
+    if (meshWarn) push('warn', 'mesh-unclosed', `${meshWarn} mesh có đa giác cuối chưa đóng (PolygonVertexIndex không kết thúc bằng số âm).`);
+    // skin / cluster
+    const skins = objs.filter(o => o.name === 'Deformer' && o.props[2] === 'Skin');
+    let skinWarn = 0, clFail = 0;
+    for (const s of skins) {
+      const cls = (kidsOf.get(Number(s.props[0])) || []).filter(id => byId.get(id) && byId.get(id).name === 'Deformer' && byId.get(id).props[2] === 'Cluster');
+      if (!cls.length) skinWarn++;
+    }
+    for (const cl of ins.clusters) {
+      if (cl.verts !== cl.weights) clFail++;
+      else if (!cl.hasTransform) skinWarn++;
+      if (cl.boneId == null) clFail++;
+    }
+    if (clFail) push('fail', 'cluster-broken', `${clFail} cluster lỗi (số đỉnh ≠ số weight, hoặc không trỏ tới xương nào).`);
+    if (skinWarn) push('warn', 'skin-incomplete', `${skinWarn} skin/cluster thiếu dữ liệu (skin không có cluster, hoặc cluster thiếu ma trận Transform).`);
+    if (!clFail && !skinWarn && ins.clusters.length) push('ok', 'skin-incomplete', `${ins.clusters.length} cluster da đầy đủ (đỉnh = weight, có Transform, trỏ đúng xương).`);
+    // xương không có da: xương cuối (_End / đốt ngón cuối) là bình thường, xương khác là cảnh báo
+    const noSkin = ins.bones.filter(b => !b.hasCluster);
+    const expectedEnd = noSkin.filter(b => /_End$|_end$/.test(b.name) || /(Thumb|Index|Middle|Ring|Pinky)[34]$/.test(b.name));
+    const unexpected = noSkin.filter(b => expectedEnd.indexOf(b) < 0);
+    if (unexpected.length) push('warn', 'bone-no-cluster', `${unexpected.length} xương không có da mà không phải xương cuối: ${unexpected.slice(0, 4).map(b => b.name).join(', ')}${unexpected.length > 4 ? '…' : ''} — các xương này không làm biến dạng mesh.`);
+    if (expectedEnd.length) push('info', 'bone-end-no-cluster', `${expectedEnd.length} xương cuối không có da (${expectedEnd.slice(0, 4).map(b => b.name).join(', ')}${expectedEnd.length > 4 ? '…' : ''}) — bình thường với xương _End / đốt ngón cuối.`);
+    if (!noSkin.length && ins.bones.length) push('ok', 'bone-no-cluster', `Tất cả ${ins.bones.length} xương đều có da.`);
+    // animation curve
+    let curveFail = 0, curveWarn = 0;
+    for (const cv of objs.filter(o => o.name === 'AnimationCurve')) {
+      const kt = child(cv, 'KeyTime'), kv = child(cv, 'KeyValueFloat');
+      if (!kt || !kv || !kt.props[0] || !kv.props[0]) { curveFail++; continue; }
+      if (kt.props[0].length !== kv.props[0].length) { curveFail++; continue; }
+      let mono = true;
+      for (let i = 1; i < kt.props[0].length; i++) if (num(kt.props[0][i]) < num(kt.props[0][i - 1])) { mono = false; break; }
+      if (!mono) curveFail++;
+      const rc = child(cv, 'KeyAttrRefCount');
+      if (rc && rc.props[0] && rc.props[0][0] !== kt.props[0].length) curveWarn++;
+    }
+    if (curveFail) push('fail', 'curve-broken', `${curveFail} AnimationCurve lỗi (KeyTime/KeyValueFloat lệch nhau hoặc KeyTime không tăng dần).`);
+    else if (ins.counts.curves) push('ok', 'curve-broken', `${ins.counts.curves} curve animation khớp KeyTime = KeyValueFloat, KeyTime tăng dần.`);
+    if (curveWarn) push('warn', 'curve-refcount', `${curveWarn} curve có KeyAttrRefCount khác số key — thường vô hại (do phần mềm xuất).`);
+    // clip rỗng
+    const emptyStacks = ins.stacks.filter(s => !s.curves || !s.durationSec);
+    if (emptyStacks.length) push('warn', 'stack-empty', `${emptyStacks.length} AnimationStack rỗng (không có curve hoặc thời lượng 0): ${emptyStacks.map(s => s.name).join(', ')}.`);
+    else if (ins.stacks.length) push('ok', 'stack-empty', `${ins.stacks.length} clip có đủ curve + thời lượng (${ins.stacks.map(s => s.name + ' ' + s.durationSec.toFixed(2) + 's').join(', ')}).`);
+    // texture
+    for (const t of ins.textures) {
+      if (t.mismatch) push('warn', 'tex-ext-mismatch', `Texture "${t.name}": tên file đuôi .${t.ext} nhưng nội dung nhúng là ${t.mimeVi} — đuôi file sai, trình đọc theo nội dung vẫn mở được.`);
+      if (!t.embedded) push('warn', 'tex-external', `Texture "${t.name}": chỉ có đường dẫn ngoài (${t.fileName || 'không rõ'}) — không nhúng trong file, mở trên máy khác có thể mất ảnh.`);
+      if (!t.usedBy.length) push('info', 'tex-unused', `Texture "${t.name}" không gắn vào vật liệu nào (chỉ lưu trong file).`);
+    }
+    if (ins.textures.length && !ins.textures.some(t => t.mismatch || !t.embedded)) push('ok', 'tex-ext-mismatch', `${ins.textures.length} texture nhúng khớp đuôi file + nội dung (${ins.textures.map(t => t.mimeVi).join(', ')}).`);
+    // take / stack đang dùng
+    if (ins.stacks.length && !ins.takes.current) push('info', 'take-current-empty', 'Takes.Current trống — tên clip lấy từ AnimationStack (bình thường với file do Blender/better_fbx xuất).');
+    if (!ins.activeStack && ins.stacks.length) push('info', 'active-stack-empty', 'ActiveAnimStackName trống — khi mở bằng phần mềm khác, clip mặc định có thể không tự chạy.');
+    if (ins.originalUnitScaleFactor != null && ins.unitScaleFactor != null && ins.originalUnitScaleFactor !== ins.unitScaleFactor)
+      push('info', 'unit-changed', `Đơn vị gốc (OriginalUnitScaleFactor ${ins.originalUnitScaleFactor}) khác đơn vị hiện tại (${ins.unitScaleFactor}) — file đã đổi đơn vị lúc xuất, số đo đã quy đổi theo đơn vị hiện tại.`);
+    // mesh nằm dọc trục khác Y (vd. file better_fbx: cao 2 m theo Z, trục Y 0,82 m)
+    if (measure && measure.longAxis && measure.longAxis !== 'Y' && measure.longSize > 0)
+      push('warn', 'mesh-lying', `Nhân vật nằm dọc trục ${measure.longAxis} (dài ${measure.longSize.toFixed(2)} m, trục Y chỉ ${measure.height.toFixed(2)} m) — file khai Y-up nhưng mesh nằm dọc trục ${measure.longAxis}, trong trang nhân vật hiện nằm ngửa; chiều cao thật là ${measure.trueHeight.toFixed(2)} m theo trục dài nhất.`);
+    // object mồ côi (không có kết nối nào) — BindPose thường không nối, là bình thường
+    const linked = new Set();
+    for (const c of conns) { linked.add(c.src); linked.add(c.dst); }
+    const orphans = objs.filter(o => !linked.has(Number(o.props[0])));
+    if (orphans.length) {
+      const names = orphans.map(o => objName(o.props[1]) || o.name);
+      const onlyPose = orphans.every(o => o.name === 'Pose');
+      push(onlyPose ? 'info' : 'warn', 'orphan', `${orphans.length} object không có kết nối nào (${names.slice(0, 4).join(', ')}${names.length > 4 ? '…' : ''})${onlyPose ? ' — BindPose không nối Connections là bình thường.' : ' — có thể là dữ liệu thừa.'}`);
+    }
+    return out;
+  }
+
+  /* ---------------- đo scene đã parse + so sánh nhiều file ---------------- */
+  function measureScene(sc) {
+    const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+    let verts = 0, tris = 0;
+    const meshes = [];
+    for (const m of ((sc && sc.meshes) || [])) {
+      const nv = m.pos ? m.pos.length / 3 : 0, nt = m.idx ? m.idx.length / 3 : 0;
+      verts += nv; tris += nt;
+      const mMn = [Infinity, Infinity, Infinity], mMx = [-Infinity, -Infinity, -Infinity];
+      if (m.pos) for (let i = 0; i < m.pos.length; i += 3) for (let a = 0; a < 3; a++) {
+        const v = m.pos[i + a];
+        if (v < mMn[a]) mMn[a] = v; if (v > mMx[a]) mMx[a] = v;
+        if (v < mn[a]) mn[a] = v; if (v > mx[a]) mx[a] = v;
+      }
+      meshes.push({ name: m.name || '', verts: nv, tris: nt, min: mMn, max: mMx });
+    }
+    const size = mn[0] === Infinity ? [0, 0, 0] : [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]];
+    // Hộp bao SAU SKIN ở tư thế nghỉ (SK.skinPositions): mesh FBX của Blender /
+    // better_fbx thường "nằm" dọc trục Z trong không gian file, chỉ đứng lên nhờ
+    // ma trận skin — đo bbox thô sẽ ra cao 0,82 m sai (đúng ra ~2 m). Không có
+    // SK hoặc không có xương thì dùng bbox thô.
+    let skinned = null;
+    try {
+      if (typeof SK !== 'undefined' && SK.worldRest && SK.skinPositions && sc && sc.joints && sc.joints.length && sc.ibm) {
+        const W = SK.worldRest(sc);
+        const sMn = [Infinity, Infinity, Infinity], sMx = [-Infinity, -Infinity, -Infinity];
+        let any = false;
+        for (const m of ((sc && sc.meshes) || [])) {
+          if (!m.pos || !m.pos.length) continue;
+          const Pk = SK.skinPositions(sc, m, W);
+          for (let i = 0; i < Pk.length; i += 3) {
+            any = true;
+            for (let a = 0; a < 3; a++) { const v = Pk[i + a]; if (v < sMn[a]) sMn[a] = v; if (v > sMx[a]) sMx[a] = v; }
+          }
+        }
+        if (any) skinned = { min: sMn, max: sMx, size: [sMx[0] - sMn[0], sMx[1] - sMn[1], sMx[2] - sMn[2]] };
+      }
+    } catch (e) { skinned = null; }
+    const eff = skinned || { min: mn, max: mx, size };
+    // Trục dài nhất của hộp bao sau skin: file FBX của Blender/better_fbx có thể
+    // khai Y-up nhưng mesh "nằm" dọc trục Z (nhân vật cao 2 m theo Z, trục Y chỉ
+    // 0,82 m) — trong trang nhân vật hiện nằm ngửa (đã kiểm bằng ảnh viewport).
+    // height giữ theo trục Y (đúng với SK.height mà cả app dùng), trueHeight là
+    // chiều cao thật theo trục dài nhất.
+    const longIdx = eff.size[0] >= eff.size[1] && eff.size[0] >= eff.size[2] ? 0 : (eff.size[1] >= eff.size[2] ? 1 : 2);
+    const longAxis = ['X', 'Y', 'Z'][longIdx];
+    const clips = ((sc && sc.anims) || []).map(a => ({ name: a.name, fps: a.fps, frames: a.n, durationSec: a.n > 1 ? (a.n - 1) / a.fps : 0 }));
+    return {
+      meshes, verts, tris, min: mn, max: mx, size,
+      skinned: !!skinned, skinnedMin: skinned ? skinned.min : null, skinnedMax: skinned ? skinned.max : null, skinnedSize: skinned ? skinned.size : null,
+      height: eff.size[1], width: eff.size[0], depth: eff.size[2],
+      longAxis, longSize: eff.size[longIdx], trueHeight: eff.size[longIdx], upright: longAxis === 'Y',
+      joints: sc && sc.joints ? sc.joints.length : 0,
+      nodes: sc && sc.nodes ? sc.nodes.length : 0,
+      clips,
+    };
+  }
+  // So sánh N hồ sơ file (đã inspect + đo): trả {rows:[{label, values[], same}], verdict}
+  function compareReports(items) {
+    const rows = [];
+    const R = (label, get) => {
+      const values = items.map(get);
+      rows.push({ label, values, same: values.every(v => v === values[0]) });
+    };
+    R('Định dạng', it => it.inspect.formatVi);
+    R('Phiên bản FBX', it => String(it.inspect.version));
+    R('Phần mềm tạo', it => it.inspect.creator || '—');
+    R('Trục lên / đơn vị', it => it.inspect.upAxisVi + ' · ' + it.inspect.unitVi);
+    R('Mesh', it => String(it.inspect.counts.geometries));
+    R('Đỉnh', it => String(it.measure ? it.measure.verts : it.inspect.meshes.reduce((s, m) => s + m.verts, 0)));
+    R('Tam giác', it => String(it.measure ? it.measure.tris : it.inspect.meshes.reduce((s, m) => s + m.tris, 0)));
+    R('Chiều cao (m)', it => it.measure ? (it.measure.trueHeight != null ? it.measure.trueHeight.toFixed(2) : it.measure.height.toFixed(2)) : '—');
+    R('Xương', it => String(it.inspect.bones.length));
+    R('Cluster da', it => String(it.inspect.counts.clusters));
+    R('Clip', it => String(it.inspect.stacks.length));
+    R('Tên clip', it => it.inspect.stacks.map(s => s.name).join(', ') || '—');
+    R('Thời lượng clip (giây)', it => it.inspect.stacks.map(s => s.durationSec.toFixed(2)).join(', ') || '—');
+    R('Frame @24fps', it => it.inspect.stacks.map(s => String(s.frames24)).join(', ') || '—');
+    R('Texture nhúng', it => String(it.inspect.counts.videosEmbedded) + '/' + String(it.inspect.counts.textures));
+    R('Hash hình học (mesh)', it => it.inspect.meshes.map(m => m.geometryHash || '—').join(', '));
+    R('Hash file', it => it.hash || '—');
+    const diff = rows.filter(r => !r.same).length;
+    const geoRow = rows.find(r => r.label === 'Hash hình học (mesh)');
+    const clipRow = rows.find(r => r.label === 'Tên clip');
+    let verdict;
+    if (items.length < 2) verdict = 'Cần ít nhất 2 file để so sánh.';
+    else if (diff === 0) verdict = 'Giống hệt nhau — các file cùng nội dung ở mọi mục đã so.';
+    else if (geoRow && geoRow.same && clipRow && !clipRow.same) verdict = 'Cùng mesh, khác clip — cùng một nhân vật, animation khác nhau.';
+    else verdict = `Khác nhau ở ${diff}/${rows.length} mục (ô khác nhau tô đậm).`;
+    return { rows, verdict, diff };
+  }
+
+  /* ---------------- xuất FBX chuẩn hoá (dùng FBX.write của 05_fbx.js) ----------------
+     Preset: full (mesh + da + clip), rig (chỉ xương), anim (xương + clip, không mesh),
+     mesh (chỉ mesh, không clip). Xuất ra FBX 7.4 nhị phân, Y-up, đơn vị mét — đọc
+     được lại bằng Blender/Unity/Mixamo. Không đổi scene gốc: đổi tên clip chỉ áp
+     dụng trên bản sao nông của danh sách clip. */
+  const PRESETS = {
+    full: 'Đầy đủ — mesh + da + clip',
+    rig: 'Chỉ rig — xương, không mesh, không clip',
+    anim: 'Chỉ animation — xương + clip, không mesh',
+    mesh: 'Chỉ mesh — mesh + vật liệu, không clip',
+  };
+  function renameClip(sc, oldName, newName) {
+    const name = String(newName == null ? '' : newName).trim();
+    if (!name) return false;
+    const anims = (sc && sc.anims) || [];
+    if (anims.some(a => a.name === name && a.name !== oldName)) return false;
+    const a = anims.find(x => x.name === oldName);
+    if (!a) return false;
+    a.name = name;
+    return true;
+  }
+  function exportFbx(sc, opts) {
+    opts = opts || {};
+    if (typeof FBX === 'undefined' || typeof FBX.write !== 'function') throw new Error('Trang chưa nạp module FBX (05_fbx.js) — tải lại trang rồi xuất lại.');
+    if (!sc) throw new Error('Chưa có file nào được nhập — nhập 1 file .fbx trước rồi mới xuất.');
+    const preset = PRESETS[opts.preset] ? opts.preset : 'full';
+    let anims = ((sc.anims || []).slice());
+    if (preset === 'rig' || preset === 'mesh') anims = [];
+    if (opts.clipName && anims.length) {
+      const idx = opts.clipIndex || 0;
+      anims = anims.map((a, i) => (i === idx ? Object.assign({}, a, { name: String(opts.clipName).trim() || a.name }) : a));
+    }
+    const withMesh = preset === 'full' || preset === 'mesh';
+    return FBX.write(sc, anims, { withMesh, name: opts.name || 'bvh-export' });
+  }
+  async function verifyExported(bytes) {
+    if (typeof FBX === 'undefined' || typeof FBX.parse !== 'function') throw new Error('Trang chưa nạp module FBX (05_fbx.js).');
+    // FBX.parse/parseTree nhận ArrayBuffer (new DataView(buf)) — Uint8Array ném lỗi
+    const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    const sc = await FBX.parse(ab);
+    const info = classify(sc);
+    return { mesh: info.mesh, joints: info.joints, clips: info.clips, kindVi: info.kindVi, clipNames: (sc.anims || []).map(a => a.name) };
   }
 
   /* ---------------- kiểm thử nhóm "AL" ---------------- */
@@ -612,6 +1067,205 @@ const FBX2 = (() => {
         rows.push(row('AL', 'Kiểm tra dung lượng · file > 50 MB bị từ chối trước khi đọc', over && small && sameLimit ? 'PASS' : 'FAIL',
           over ? overMsg.slice(0, 90) : 'không từ chối file 51 MB', `giới hạn FBX2 ${MAX_BYTES} B${(typeof IMPORT !== 'undefined' && IMPORT.MAX_BYTES) ? ' = IMPORT.MAX_BYTES' : ''}`));
       } catch (e) { rows.push(row('AL', 'Kiểm tra dung lượng · file > 50 MB bị từ chối trước khi đọc', 'FAIL', e.message)); }
+      // (6) hồ sơ file / kiểm toàn vẹn / so sánh / đo scene / xuất — trên cây tổng hợp
+      const P70 = ps => ({ name: 'Properties70', props: [], kids: ps.map(p => ({ name: 'P', props: p, kids: [] })) });
+      const synthTree = () => {
+        const top = [
+          { name: 'FBXHeaderExtension', props: [], kids: [
+            { name: 'FBXHeaderVersion', props: [1003], kids: [] },
+            { name: 'FBXVersion', props: [7500], kids: [] },
+            { name: 'Creator', props: ['FBX SDK test'], kids: [] }] },
+          { name: 'GlobalSettings', props: [], kids: [P70([
+            ['UpAxis', 'int', 'Integer', '', 2], ['UpAxisSign', 'int', 'Integer', '', 1],
+            ['FrontAxis', 'int', 'Integer', '', 1], ['FrontAxisSign', 'int', 'Integer', '', 1],
+            ['CoordAxis', 'int', 'Integer', '', 0], ['CoordAxisSign', 'int', 'Integer', '', 1],
+            ['UnitScaleFactor', 'double', 'Number', '', 1], ['OriginalUnitScaleFactor', 'double', 'Number', '', 100],
+            ['TimeMode', 'enum', '', '', 11], ['CustomFrameRate', 'double', 'Number', '', 24],
+            ['TimeSpanStart', 'KTime', 'Time', '', 0n], ['TimeSpanStop', 'KTime', 'Time', '', 46186158000n]])] },
+          { name: 'Documents', props: [], kids: [{ name: 'Document', props: [1000, 'Scene', 'Scene'], kids: [P70([['SourceObject', 'object', '', ''], ['ActiveAnimStackName', 'KString', '', '', '']]), { name: 'RootNode', props: [0], kids: [] }] }] },
+          { name: 'Definitions', props: [], kids: [{ name: 'Version', props: [100], kids: [] }, { name: 'Count', props: [6], kids: [] }] },
+          { name: 'Objects', props: [], kids: [
+            { name: 'Model', props: [2001, 'Armature\x00\x01Model', 'Null'], kids: [P70([['Lcl Translation', 'Lcl Translation', '', 'A', 0, 0, 0]])] },
+            { name: 'Model', props: [2002, 'mixamorig:Hips\x00\x01Model', 'LimbNode'], kids: [P70([])] },
+            { name: 'Model', props: [2003, 'mixamorig:Spine\x00\x01Model', 'LimbNode'], kids: [P70([])] },
+            { name: 'Model', props: [2004, 'mixamorig:HeadTop_End\x00\x01Model', 'LimbNode'], kids: [P70([])] },
+            { name: 'Geometry', props: [2010, 'Mesh\x00\x01Geometry', 'Mesh'], kids: [
+              { name: 'Vertices', props: [Float64Array.from([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1])], kids: [] },
+              { name: 'PolygonVertexIndex', props: [Int32Array.from([0, 1, 2, -4, 0, 2, 3, -1])], kids: [] },
+              { name: 'LayerElementNormal', props: [0], kids: [{ name: 'Version', props: [101], kids: [] }, { name: 'Name', props: [''], kids: [] }, { name: 'MappingInformationType', props: ['ByPolygonVertex'], kids: [] }, { name: 'ReferenceInformationType', props: ['Direct'], kids: [] }, { name: 'Normals', props: [Float64Array.from([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1])], kids: [] }] },
+              { name: 'LayerElementUV', props: [0], kids: [{ name: 'Version', props: [101], kids: [] }, { name: 'Name', props: ['UVMap'], kids: [] }, { name: 'MappingInformationType', props: ['ByPolygonVertex'], kids: [] }, { name: 'ReferenceInformationType', props: ['IndexToDirect'], kids: [] }, { name: 'UV', props: [Float64Array.from([0, 0, 1, 0, 1, 1, 0, 1])], kids: [] }, { name: 'UVIndex', props: [Int32Array.from([0, 1, 2, 3, 0, 1, 2, 3])], kids: [] }] },
+            ] },
+            { name: 'Deformer', props: [2020, 'Skin\x00\x01Deformer', 'Skin'], kids: [{ name: 'Version', props: [101], kids: [] }] },
+            { name: 'Deformer', props: [2021, 'mixamorig:Hips\x00\x01SubDeformer', 'Cluster'], kids: [
+              { name: 'Indexes', props: [Int32Array.from([0, 1])], kids: [] },
+              { name: 'Weights', props: [Float64Array.from([1, 0.5])], kids: [] },
+              { name: 'Transform', props: [Float64Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])], kids: [] }] },
+            { name: 'Material', props: [2030, 'Mat\x00\x01Material', ''], kids: [{ name: 'ShadingModel', props: ['Phong'], kids: [] }, P70([['DiffuseColor', 'Color', '', 'A', 0.8, 0.8, 0.8]])] },
+            { name: 'Texture', props: [2040, 'Diffuse Texture\x00\x01Texture', ''], kids: [
+              { name: 'Type', props: ['TextureVideoClip'], kids: [] },
+              { name: 'FileName', props: ['tex_map_0.png'], kids: [] },
+              { name: 'RelativeFilename', props: ['tex_map_0.png'], kids: [] }] },
+            { name: 'Video', props: [2050, 'tex_map_0.png\x00\x01Video', 'Clip'], kids: [
+              { name: 'Type', props: ['Clip'], kids: [] },
+              { name: 'Filename', props: ['tex_map_0.png'], kids: [] },
+              { name: 'Content', props: [new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3])], kids: [] }] },
+            { name: 'AnimationStack', props: [2060, 'ClipA\x00\x01AnimStack', ''], kids: [P70([['LocalStop', 'KTime', 'Time', '', 275192524750n]])] },
+            { name: 'AnimationLayer', props: [2061, 'ClipA\x00\x01AnimLayer', ''], kids: [] },
+            { name: 'AnimationCurveNode', props: [2062, 'T\x00\x01AnimCurveNode', ''], kids: [P70([['d|X', 'Number', '', 'A', 0]])] },
+            { name: 'AnimationCurve', props: [2063, '\x00\x01AnimCurve', ''], kids: [
+              { name: 'KeyTime', props: [BigInt64Array.from([0n, 46186158000n])], kids: [] },
+              { name: 'KeyValueFloat', props: [Float32Array.from([0, 1])], kids: [] }] },
+          ] },
+          { name: 'Connections', props: [], kids: [
+            { name: 'C', props: ['OO', 2010, 2001], kids: [] },
+            { name: 'C', props: ['OO', 2002, 2001], kids: [] },
+            { name: 'C', props: ['OO', 2003, 2002], kids: [] },
+            { name: 'C', props: ['OO', 2004, 2003], kids: [] },
+            { name: 'C', props: ['OO', 2020, 2010], kids: [] },
+            { name: 'C', props: ['OO', 2021, 2020], kids: [] },
+            { name: 'C', props: ['OO', 2002, 2021], kids: [] },
+            { name: 'C', props: ['OO', 2030, 2001], kids: [] },
+            { name: 'C', props: ['OO', 2050, 2040], kids: [] },
+            { name: 'C', props: ['OP', 2040, 2030, 'DiffuseColor'], kids: [] },
+            { name: 'C', props: ['OO', 2061, 2060], kids: [] },
+            { name: 'C', props: ['OO', 2062, 2061], kids: [] },
+            { name: 'C', props: ['OP', 2062, 2002, 'Lcl Translation'], kids: [] },
+            { name: 'C', props: ['OP', 2063, 2062, 'd|X'], kids: [] },
+          ] },
+          { name: 'Takes', props: [], kids: [
+            { name: 'Current', props: [''], kids: [] },
+            { name: 'Take', props: ['ClipA'], kids: [{ name: 'LocalTime', props: [0n, 275192524750n], kids: [] }] }] },
+        ];
+        return { version: 7500, top };
+      };
+      try {
+        const ins = inspectTree(synthTree(), 'binary');
+        const st = ins.stacks[0];
+        const tex = ins.textures[0];
+        const hips = ins.bones.find(b => b.name === 'mixamorig:Hips');
+        const ok = ins.version === 7500 && ins.creator === 'FBX SDK test' && ins.upAxis === 2 && ins.upAxisVi === 'Z lên'
+          && ins.unitScaleFactor === 1 && ins.unitVi === 'cm (1 đơn vị = 1 cm)' && ins.timeMode === 11
+          && ins.meshes.length === 1 && ins.meshes[0].verts === 4 && ins.meshes[0].tris === 4 && ins.meshes[0].hasUV
+          && ins.bones.length === 3 && hips && hips.hasCluster && hips.clusterVerts === 2 && hips.depth === 1 && hips.group === 'Thân'
+          && ins.counts.clusters === 1 && ins.counts.curves === 1
+          && st && st.name === 'ClipA' && Math.abs(st.durationSec - 5.9583) < 0.001 && st.frames24 === 143 && st.frames30 === 179 && st.layers === 1 && st.curveNodes === 1 && st.curves === 1
+          && ins.takes.list.length === 1 && Math.abs(ins.takes.list[0].durationSec - 5.9583) < 0.001 && ins.takes.current === ''
+          && tex && tex.embedded && tex.bytes === 7 && tex.mime === 'image/jpeg' && tex.mimeVi === 'JPEG' && tex.mismatch === true && tex.usedBy.length === 1 && tex.usedBy[0].material === 'Mat';
+        rows.push(row('AL', 'Hồ sơ file · cây tổng hợp: Z-up, đơn vị cm, 1 mesh 4 đỉnh/4 tam giác, 3 xương, clip ClipA 5,96s = 143f@24',
+          ok ? 'PASS' : 'FAIL', `FBX ${ins.version} · ${ins.upAxisVi} · ${ins.unitVi} · ${ins.bones.length} xương · clip ${st ? st.name + ' ' + st.durationSec.toFixed(2) + 's/' + st.frames24 + 'f' : '?'}`,
+          `texture ${tex ? tex.mimeVi + ' ' + tex.bytes + 'B, sai đuôi .png=' + tex.mismatch : '?'}`));
+      } catch (e) { rows.push(row('AL', 'Hồ sơ file · cây tổng hợp: Z-up, đơn vị cm, 1 mesh 4 đỉnh/4 tam giác, 3 xương, clip ClipA 5,96s = 143f@24', 'FAIL', e.message)); }
+      try {
+        const ins = inspectTree(parseAsciiText(CUBE_ASCII), 'ascii');
+        const ok = ins.version === 7400 && ins.format === 'ascii' && ins.formatVi === 'Văn bản (ASCII)' && ins.meshes.length === 1 && ins.bones.length === 0 && ins.stacks.length === 0 && ins.objects >= 1;
+        rows.push(row('AL', 'Hồ sơ file · cây ASCII: định dạng ASCII, FBX 7400, 1 mesh, 0 xương, 0 clip',
+          ok ? 'PASS' : 'FAIL', `FBX ${ins.version} · ${ins.formatVi} · ${ins.meshes.length} mesh · ${ins.bones.length} xương · ${ins.stacks.length} clip`));
+      } catch (e) { rows.push(row('AL', 'Hồ sơ file · cây ASCII: định dạng ASCII, FBX 7400, 1 mesh, 0 xương, 0 clip', 'FAIL', e.message)); }
+      try {
+        const tree = synthTree();
+        const checks = checkIntegrity(tree, inspectTree(tree, 'binary'));
+        const fails = checks.filter(c => c.level === 'fail');
+        const warns = checks.filter(c => c.level === 'warn');
+        const codes = checks.map(c => c.code);
+        const ok = fails.length === 0 && codes.includes('tex-ext-mismatch') && codes.includes('bone-no-cluster') && warns.some(c => c.code === 'tex-ext-mismatch');
+        rows.push(row('AL', 'Kiểm toàn vẹn · cây tổng hợp: 0 lỗi, có cảnh báo texture sai đuôi + xương Spine không có da',
+          ok ? 'PASS' : 'FAIL', `${fails.length} lỗi · ${warns.length} cảnh báo · ${checks.filter(c => c.level === 'ok').length} đạt / ${checks.length} mục`,
+          codes.join(', ')));
+        const checksLying = checkIntegrity(synthTree(), inspectTree(synthTree(), 'binary'), { longAxis: 'Z', longSize: 2, height: 0.82, trueHeight: 2 });
+        const okLying = checksLying.some(c => c.code === 'mesh-lying' && c.level === 'warn');
+        rows.push(row('AL', 'Kiểm toàn vẹn · mesh nằm dọc Z (dài 2 m, trục Y 0,82 m) → cảnh báo mesh-lying',
+          okLying ? 'PASS' : 'FAIL', checksLying.filter(c => c.code === 'mesh-lying').map(c => c.msg.slice(0, 80)).join('') || 'không có cảnh báo'));
+        const broken = synthTree();
+        const objs = broken.top.find(n => n.name === 'Objects');
+        const cv = objs.kids.find(o => o.name === 'AnimationCurve');
+        cv.kids.find(k => k.name === 'KeyValueFloat').props[0] = Float32Array.from([0, 1, 2]);
+        broken.top.find(n => n.name === 'Connections').kids.push({ name: 'C', props: ['OO', 9999, 2001], kids: [] });
+        const checks2 = checkIntegrity(broken);
+        const fails2 = checks2.filter(c => c.level === 'fail');
+        const ok2 = fails2.some(c => c.code === 'dangling-conn') && fails2.some(c => c.code === 'curve-broken');
+        rows.push(row('AL', 'Kiểm toàn vẹn · cây hỏng: kết nối treo (id 9999) + curve lệch KeyTime/KeyValueFloat → 2 lỗi',
+          ok2 ? 'PASS' : 'FAIL', `${fails2.length} lỗi: ${fails2.map(c => c.code).join(', ')}`));
+      } catch (e) { rows.push(row('AL', 'Kiểm toàn vẹn · cây tổng hợp / cây hỏng', 'FAIL', e.message)); }
+      try {
+        const a = { name: 'a.fbx', size: 100, hash: 'aaaa0001', inspect: inspectTree(synthTree(), 'binary'), measure: null };
+        const bTree = synthTree();
+        bTree.top.find(n => n.name === 'Objects').kids.find(o => o.name === 'AnimationStack').props[1] = 'ClipB\x00\x01AnimStack';
+        const b = { name: 'b.fbx', size: 101, hash: 'aaaa0001', inspect: inspectTree(bTree, 'binary'), measure: null };
+        const same = compareReports([a, a]);
+        const diff = compareReports([a, b]);
+        const ok = same.diff === 0 && /Giống hệt/.test(same.verdict)
+          && diff.diff === 1 && diff.rows.find(r => r.label === 'Tên clip').same === false
+          && diff.rows.find(r => r.label === 'Hash hình học (mesh)').same === true
+          && /Cùng mesh, khác clip/.test(diff.verdict);
+        rows.push(row('AL', 'So sánh file · giống hệt → 0 mục khác; đổi tên clip → 1 mục khác, kết luận "Cùng mesh, khác clip"',
+          ok ? 'PASS' : 'FAIL', `giống nhau: ${same.diff} mục khác · khác clip: ${diff.diff} mục khác — ${diff.verdict}`));
+      } catch (e) { rows.push(row('AL', 'So sánh file · giống hệt / đổi tên clip', 'FAIL', e.message)); }
+      try {
+        const sc = SK.newScene('al-measure'); sc.source = 'fbx';
+        sc.meshes.push({ name: 'm', pos: new Float32Array([0, 0, 0, 1, 2, 0.5, -0.5, 1, 0]), nrm: new Float32Array(9), uv: null, jnt: new Uint16Array(12), wgt: new Float32Array(12), idx: new Uint32Array([0, 1, 2]) });
+        sc.anims.push({ name: 'Run', fps: 30, n: 61, tracks: new Map() });
+        const m = measureScene(sc);
+        const ok = Math.abs(m.height - 2) < 1e-9 && Math.abs(m.width - 1.5) < 1e-9 && Math.abs(m.depth - 0.5) < 1e-9 && m.verts === 3 && m.tris === 1
+          && m.clips.length === 1 && m.clips[0].name === 'Run' && Math.abs(m.clips[0].durationSec - 2) < 1e-9;
+        rows.push(row('AL', 'Đo scene · hộp bao: cao 2 m, rộng 1,5 m, sâu 0,5 m; clip Run 61f@30 = 2,00 giây',
+          ok ? 'PASS' : 'FAIL', `cao ${m.height} m · rộng ${m.width} m · sâu ${m.depth} m · ${m.verts} đỉnh · clip ${m.clips[0].durationSec.toFixed(2)}s`));
+      } catch (e) { rows.push(row('AL', 'Đo scene · hộp bao + thời lượng clip', 'FAIL', e.message)); }
+      if (typeof SK === 'undefined' || typeof SK.worldRest !== 'function' || typeof SK.skinPositions !== 'function' || typeof M === 'undefined' || typeof M.m4I !== 'function') {
+        rows.push(row('AL', 'Đo scene · hộp bao sau skin (cần SK/M trong trang)', 'INFO', 'chưa có SK/M — bỏ qua', 'chạy trong trang bvh.html sẽ có đủ module'));
+      } else {
+        try {
+          const sc = SK.newScene('al-measure-skin'); sc.source = 'fbx';
+          sc.nodes.push({ name: 'Root', type: 'Root', parent: null, children: [1], t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] });
+          sc.nodes.push({ name: 'Bone1', type: 'LimbNode', parent: 0, children: [], t: [0, 1, 0], r: [0, 0, 0, 1], s: [1, 1, 1] });
+          sc.joints = [0, 1];
+          sc.ibm = [M.m4I(), M.m4I()];
+          const jnt = new Uint16Array(8), wgt = new Float32Array(8);
+          jnt[0] = 1; wgt[0] = 1; jnt[4] = 1; wgt[4] = 1;
+          sc.meshes.push({ name: 'm', pos: new Float32Array([0, 0, 0, 0, 0.5, 0]), nrm: new Float32Array(6), uv: null, jnt, wgt, idx: new Uint32Array([0, 1, 0]) });
+          const m = measureScene(sc);
+          const ok = m.skinned === true && Math.abs(m.height - 0.5) < 1e-6 && Math.abs(m.skinnedMin[1] - 1) < 1e-6 && Math.abs(m.skinnedMax[1] - 1.5) < 1e-6;
+          rows.push(row('AL', 'Đo scene · hộp bao sau skin: mesh y=0..0,5 gắn xương con ở y=1 → hộp skin y=1..1,5',
+            ok ? 'PASS' : 'FAIL', `skinned=${m.skinned} · cao ${m.height} m · y ${m.skinnedMin ? m.skinnedMin[1].toFixed(2) + '..' + m.skinnedMax[1].toFixed(2) : '?'}`));
+        } catch (e) { rows.push(row('AL', 'Đo scene · hộp bao sau skin', 'FAIL', e.message)); }
+      }
+      try {
+        const okMime = mimeFromBytes(new Uint8Array([0x89, 0x50, 0x4E, 0x47])) === 'image/png'
+          && mimeFromBytes(new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0])) === 'image/jpeg'
+          && mimeFromBytes(new Uint8Array([0x47, 0x49, 0x46, 0x38])) === 'image/gif'
+          && mimeFromBytes(new Uint8Array([1, 2, 3, 4])) === '' && mimeFromBytes(null) === '';
+        rows.push(row('AL', 'Nhận diện ảnh nhúng · magic bytes: PNG / JPEG / GIF / lạ → rỗng',
+          okMime ? 'PASS' : 'FAIL', 'PNG=' + mimeFromBytes(new Uint8Array([0x89, 0x50, 0x4E, 0x47])) + ' · JPEG=' + mimeFromBytes(new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0]))));
+        const sc = mkScene({ meshes: 1, verts: 8, joints: 2, skinned: true, clips: 1 });
+        sc.anims[0].name = 'Attack';
+        const okRename = renameClip(sc, 'Attack', 'TanCong') === true && sc.anims[0].name === 'TanCong'
+          && renameClip(sc, 'TanCong', '  ') === false && renameClip(sc, 'KhongCo', 'X') === false;
+        rows.push(row('AL', 'Đổi tên clip · đổi được, tên rỗng / clip không có → từ chối',
+          okRename ? 'PASS' : 'FAIL', `sau đổi: ${sc.anims[0].name}`));
+      } catch (e) { rows.push(row('AL', 'Nhận diện ảnh nhúng / đổi tên clip', 'FAIL', e.message)); }
+      if (typeof FBX === 'undefined' || typeof FBX.write !== 'function' || typeof FBX.parse !== 'function' || typeof SK === 'undefined') {
+        rows.push(row('AL', 'Xuất FBX chuẩn hoá · vòng tròn ghi → đọc lại (cần FBX/SK trong trang)', 'INFO', 'chưa có FBX/SK — bỏ qua', 'chạy trong trang bvh.html sẽ có đủ module'));
+      } else {
+        try {
+          const sc = mkScene({ meshes: 1, verts: 8, joints: 2, skinned: true, clips: 1 });
+          sc.anims[0].name = 'Attack';
+          // FBX.write đọc sc.ibm[k] cho cluster Transform + pose — scene tổng hợp
+          // không có ibm nên phải đặt ma trận đơn vị, không thì M.m4inv(undefined) ném lỗi
+          if (typeof M !== 'undefined' && M.m4I) sc.ibm = sc.joints.map(() => M.m4I());
+          const full = exportFbx(sc, { preset: 'full', name: 'al-test' });
+          const head = new TextDecoder().decode(full.subarray(0, 20));
+          const back = await verifyExported(full);
+          const rig = exportFbx(sc, { preset: 'rig', name: 'al-test' });
+          const backRig = await verifyExported(rig);
+          const renamed = exportFbx(sc, { preset: 'anim', clipName: 'TanCong', name: 'al-test' });
+          const backRen = await verifyExported(renamed);
+          const ok = head.indexOf('Kaydara FBX Binary') === 0 && full.length > 1000
+            && back.mesh === 1 && back.joints === 2 && back.clips === 1 && back.clipNames[0] === 'Attack'
+            && backRig.mesh === 0 && backRig.clips === 0 && backRig.joints === 2
+            && backRen.mesh === 0 && backRen.clips === 1 && backRen.clipNames[0] === 'TanCong';
+          rows.push(row('AL', 'Xuất FBX chuẩn hoá · full/rig/anim + đổi tên clip: ghi ra nhị phân, đọc lại đúng mesh/xương/clip',
+            ok ? 'PASS' : 'FAIL', `full: ${back.mesh} mesh/${back.joints} xương/${back.clips} clip · rig: ${backRig.mesh} mesh/${backRig.clips} clip · anim đổi tên: ${backRen.clipNames.join(', ')}`));
+        } catch (e) { rows.push(row('AL', 'Xuất FBX chuẩn hoá · vòng tròn ghi → đọc lại (cần FBX/SK trong trang)', 'FAIL', e.message)); }
+      }
       const mine = rows.slice(t0);
       const fail = mine.filter(r => r.status === 'FAIL').length;
       rows.push(row('AL', 'FBX nâng cao · TỔNG', fail ? 'FAIL' : 'PASS', `${mine.filter(r => r.status === 'PASS').length} PASS / ${fail} FAIL / ${mine.length} hàng`, 'FBX2.runTests()'));
@@ -628,6 +1282,9 @@ const FBX2 = (() => {
     describeTree, classify, kindOf, KIND_VI,
     hashBuffer, checkSize,
     addHistory, listHistory, removeHistory, clearHistory, findDuplicate,
+    inspectTree, inspectBuffer, checkIntegrity, mimeFromBytes, boneGroup, TICKS_PER_SEC,
+    measureScene, compareReports,
+    PRESETS, renameClip, exportFbx, verifyExported,
     runTests,
   };
   if (typeof window !== 'undefined' && window.BVHAPP) window.BVHAPP.FBX2 = api;

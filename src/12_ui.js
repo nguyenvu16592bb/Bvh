@@ -25,7 +25,13 @@
   const dl = (data, name, mime) => { const b = data instanceof Blob ? data : new Blob([data], { type: mime }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
 
   // ---- rig đích
-  async function setTarget(sc) {
+  /* opts.skipAutoSolve (BUG 2, 2026-12-04): setTarget() la async — phan duoi
+     chay `if (S.take) solveNow()` se giai lai take cu (vd. take demo "Mocap"
+     61f tu luc khoi dong) va ghi de S.anim. Cac nut "Xem nguon"/"Xem dich"
+     cua MOCAPSIM chi doi rig de xem truoc, khong muon giai lai take cu, nen
+     truyen { skipAutoSolve: true } de giu nguyen S.anim hien tai; mac dinh
+     (khong truyen opts) giu hanh vi cu cho moi noi goi khac. */
+  async function setTarget(sc, opts = {}) {
     if (S.targetItem) VIEW.remove(S.targetItem); S.target = sc; S.targetItem = await VIEW.add(sc, { label: 'Rig đích' }); S.anim = null; S.sol = null; S.activeClip = -1; S.frame = 0;
     /* Đội L (v7): dựng lại danh sách clip theo rig mới — clip của rig cũ giữ lại sẽ
        áp track theo chỉ số node của rig cũ lên rig mới: nhân vật gập/bẹp + quality()
@@ -37,7 +43,7 @@
     const warn = sc.nodes.filter(n => n.warn || n.postWarn).length;
     $('rigInfo').innerHTML = `<b>${esc(sc.name)}</b> · nguồn ${sc.source} · ${sc.joints.length} xương · ${sc.meshes.length} mesh · ${sc.meshes.reduce((s, m) => s + m.idx.length / 3, 0)} tam giác · cao ${h.h.toFixed(2)} m${sc.anims.length ? ' · có ' + sc.anims.length + ' clip sẵn' : ''}${warn ? `<br>⚠ ${warn} xương có RotationOrder/PostRotation lạ — kết quả có thể lệch` : ''}`;
     VIEW.overlay.ground = h.lo; VIEW.pose(S.targetItem, null, 0); VIEW.frameAll();
-    if (S.take) solveNow(); enable();
+    if (S.take && !(opts && opts.skipAutoSolve)) solveNow(); enable();
     for (const f of S.onTarget) try { f(sc); } catch (e) { log('Lỗi cập nhật rig:', e.message); }
   }
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

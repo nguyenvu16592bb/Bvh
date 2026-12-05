@@ -90,7 +90,9 @@
   $('bPSelChild').onclick = () => { if (U.sel == null) return; const sc = TS(), js = new Set(sc.joints); const c = sc.nodes[U.sel].children.find(c => js.has(c)); if (c != null) select(c); };
   $('bPSelMirror').onclick = () => { if (U.sel == null) return; const sc = TS(), mm = RIG.mirrorMap(sc), k = sc.joints.indexOf(U.sel); if (k >= 0) select(sc.joints[mm[k]]); };
   function pick(x, y, r) { const it = TI(); if (!it || !it.W) return null; if (A.shapePick) { const js = A.shapePick(x, y, r * 0.7); if (js != null) return js; } const pr = VIEW.projector(); let best = null, bd = r * r;
-    for (const j of it.sc.joints) { const p = M.add(M.m4pos(it.W[j]), it.offset), q = pr(p); if (q[2] <= 0) continue; const d = (q[0] - x) ** 2 + (q[1] - y) ** 2; if (d < bd) { bd = d; best = j; } } return best; }
+    /* V9 (đội B, CTRLBONES.HOOK_SPEC 3): xương deform đang bị khóa thì không chọn được bằng chuột (chỉ còn A.shapePick / CTRL) */
+    const lockDeform = typeof CTRLBONES !== 'undefined' && it.sc.ctrlbones && !CTRLBONES.deformPickable(it.sc);
+    for (const j of it.sc.joints) { if (lockDeform) continue; const p = M.add(M.m4pos(it.W[j]), it.offset), q = pr(p); if (q[2] <= 0) continue; const d = (q[0] - x) ** 2 + (q[1] - y) ** 2; if (d < bd) { bd = d; best = j; } } return best; }
   const hitR = e => e.pointerType === 'touch' ? 30 : 16;
 
   // =================== giao dịch chỉnh sửa + hoàn tác ===================
@@ -150,7 +152,7 @@
   $('bIKBake').onclick = () => bake(); S.preExport.push(() => bake(true));
 
   // =================== chế độ viewport ===================
-  const HINT = { view: 'Chạm khớp để chọn · kéo nền để xoay camera', fk: 'Kéo vòng màu (X đỏ · Y lục · Z lam) · vòng trắng = trục nhìn · kéo từ tâm khớp = xoay tự do', ik: 'Kéo tay nắm cam (đầu chi) / tím (cực) · kéo khớp khác = FABRIK/CCD', root: 'Kéo để dời hông (gốc)', bone: 'Kéo khớp để đổi vị trí lúc nghỉ (rig)', paint: 'Tô lên mesh để vẽ weight cho xương đang chọn', shape: 'Chạm hình để chọn · kéo ngang = đổi cỡ · Shift + kéo = dời hình (tự đối xứng)' };
+  const HINT = { view: 'Chạm khớp để chọn · kéo nền để xoay camera', fk: 'Kéo vòng màu (X đỏ · Y lục · Z lam) · vòng trắng = trục nhìn · kéo từ tâm khớp = xoay tự do', ik: 'Kéo tay nắm cam (đầu chi) / tím (cực) · kéo khớp khác = FABRIK/CCD', root: 'Kéo để dời hông (gốc)', bone: 'Kéo khớp để đổi vị trí lúc nghỉ (rig)', paint: 'Tô lên mesh để vẽ weight cho xương đang chọn', shape: 'Chạm hình để chọn · kéo ngang = đổi cỡ · Shift + kéo = dời hình (tự đối xứng)', ctrl: 'Chạm hình CTRL để chọn · kéo để dời xương tương ứng (bàn tay/chân giải IK, cực giải lại chuỗi)', ikpole: 'Chạm chấm cực để kéo · thả chuột giải lại IK 2 xương vào frame hiện tại' };
   function setMode(m) { if (m === U.mode) return; if (U.tx) cancel(); U.mode = m; document.querySelectorAll('#modes [data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === m));
     $('modeHint').style.display = m === 'view' ? 'none' : 'block'; $('modeHint').textContent = HINT[m]; $('brush').style.display = 'none'; VIEW.setTool(TOOLS[m]);
     if (m === 'paint' || m === 'bone') { $('vHeat').checked = m === 'paint' || $('vHeat').checked; VIEW.opts.heat = $('vHeat').checked; $('wHeat').checked = VIEW.opts.heat; }
@@ -206,6 +208,16 @@
       const res = POSE.solveChain(p, c, T, pole, { keepEnd: $('pKeepEnd').checked, solver: $('pSolver').value === 'ccd' ? 'ccd' : 'fabrik', twist: val('pTwist') });
       const js = c.joints.slice(); if (A.post) A.post(p, js); POSE.writeFrame(tx.anim, tx.k, p, js); d.p = p; d.js = js; $('modeHint').textContent = `${c.label}: sai số ${(res.err * 1000).toFixed(1)} mm${res.reached === false ? ' · ngoài tầm với' : ''}`; },
     up(x, y, e, cancelled) { const d = this.d; this.d = null; if (!U.tx) return; if (cancelled) { cancel(); return; } if (!d || d.layerOnly || !d.p) { U.tx = null; return; } commit(d.p, d.js); $('modeHint').textContent = HINT.ik; } };
+  /* V9 (đội C, IKPOLE.HOOK_SPEC 2): chế độ kéo pole — tool tạo mới mỗi lần chạm
+     (lấy sc + pose hiện tại), dùng IKPOLE.createPoleTool; thả chuột giải lại IK
+     vào clip qua quickEdit (như nút "Kéo pole" trong panel 89). */
+  TOOLS.ikpole = { down(x, y, e) { const sc = TS(); if (!sc || typeof IKPOLE === 'undefined' || !IKPOLE.createPoleTool) return false;
+      const curPose = () => S.anim ? POSE.sample(sc, S.anim, frameK()) : POSE.fromRest(sc);
+      const tool = IKPOLE.createPoleTool(sc, { getPose: curPose, project: () => VIEW.projector(), onPlane: (xx, yy, ref) => VIEW.onPlane(xx, yy, ref),
+        onPoleChange: () => {}, onDone: (key, pole, cancelled) => { if (!cancelled && pole && S.anim) quickEdit(p => { const r = IKPOLE.solveChain(sc, p, key, { force: true }); return (r.ok && r.applied) ? r.joints : sc.joints; }, 'Kéo pole ' + key); } });
+      this._t = tool; return tool.down(x, y, e); },
+    move(x, y, e) { if (this._t) this._t.move(x, y, e); },
+    up(x, y, e, cancelled) { if (this._t) { this._t.up(x, y, e, cancelled); this._t = null; } $('modeHint').textContent = HINT.ikpole; } };
   TOOLS.root = { down(x, y, e) { const it = TI(); if (!it || !it.W) return false; const R = SK.roles(TS()); if (R.hips == null) return false; const hp = M.m4pos(it.W[R.hips]);
       const j = pick(x, y, hitR(e) * 2.5); if (j == null) return false; try { begin(); this.d = { start: hp, plane0: VIEW.onPlane(x, y, hp), hips: R.hips }; return true; } catch (err) { return false; } },
     move(x, y, e) { const d = this.d, tx = U.tx; if (!d || !tx) return; let P = M.add(d.start, M.sub(VIEW.onPlane(x, y, d.start), d.plane0)); if (e.shiftKey) P = [d.start[0], P[1], d.start[2]];
@@ -381,7 +393,7 @@
     if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); return e.shiftKey ? redo() : (U.mode === 'bone' ? restUndo() : U.mode === 'paint' ? wUndo() : undo()); }
     if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); return redo(); }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const mm = { v: 'view', r: 'fk', g: 'ik', t: 'root', b: 'bone', p: 'paint', h: 'shape' }; if (mm[k]) return setMode(mm[k]);
+    const mm = { v: 'view', r: 'fk', g: 'ik', t: 'root', b: 'bone', p: 'paint', h: 'shape', c: 'ctrl' }; if (mm[k]) return setMode(mm[k]);
     if (k === 'f') return focusSel(); if (k === 'm') return $('bPMirror').click(); if (k === 'k') return $('bPKeyAll').click(); if (k === 'delete' || k === 'backspace') return $('bPResetBone').click();
     const vv = { 1: 'front', 2: 'back', 3: 'left', 4: 'right', 5: 'top', 6: 'persp' }[k]; if (vv) VIEW.setView(vv);
     if (k === '[' || k === ']') { if (U.mode === 'paint') { setVal('wRad', M.clamp(val('wRad') * (k === ']' ? 1.2 : 0.83), 5, 160)); } } });
