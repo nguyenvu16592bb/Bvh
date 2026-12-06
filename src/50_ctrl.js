@@ -571,7 +571,11 @@ const CTRL2 = (() => {
       ck('Thanh trượt tư thế hay dùng ≥ 5, gán đúng khớp', rep.sliders.length >= 5 && rep.sliders.every(s2 => s2.joints.length > 0), rep.sliders.map(s2 => s2.key + '→' + s2.joints.join(',')).join(' · '));
       const fingers = rep.created.filter(c => c.shape === 'pin');
       const missingF = rep.missing.filter(m => /Ngón/.test(m.what));
-      ck('Ngón tay: ngón có thì tạo, ngón thiếu báo rõ', fingers.length >= 1 && missingF.length >= 1, fingers.length + ' ngón tạo · thiếu ' + missingF.length + ' (' + missingF.slice(0, 3).map(m => m.what).join(', ') + '…)');
+      // Sửa V10-backlog #3: điều kiện cũ (tạo ≥1 VÀ thiếu ≥1) đảo ngược — rig đủ
+      // 10 ngón bị FAIL, rig thiếu 8/10 ngón lại PASS. Chiều đúng theo tên test
+      // ("ngón có thì tạo, ngón thiếu báo rõ"): PASS chỉ khi đủ 10 ngón đã tạo
+      // và không ngón nào thiếu; thiếu ngón nào thì FAIL và nêu rõ tên ngón thiếu.
+      ck('Ngón tay: ngón có thì tạo, ngón thiếu báo rõ', missingF.length === 0 && fingers.length === FINGER_NAMES.length * 2, fingers.length + ' ngón tạo · thiếu ' + missingF.length + (missingF.length ? ' (' + missingF.slice(0, 3).map(m => m.what).join(', ') + '…)' : ''));
       ck('Khớp không chắc được liệt kê (uncertain là mảng)', Array.isArray(rep.uncertain), rep.uncertain.length + ' khớp không chắc' + (rep.uncertain[0] ? ': ' + rep.uncertain[0].name : ''));
       // chỉnh tay sau AI + lưu/tải + hoàn tác
       const one = rep.created[0] ? getControl(sc, rep.created[0].id) : null;

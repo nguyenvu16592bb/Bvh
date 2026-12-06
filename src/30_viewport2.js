@@ -373,6 +373,11 @@ const VIEWPORT2 = (() => {
     row('VIEWPORT2: đủ API public (setLayout/saveCamera/turntable/setXray/setHeatmap/setTrail/measure/captureBatch/selfCheck)', has('setLayout', 'saveCamera', 'loadCamera', 'turntable', 'setViewPreset', 'setXray', 'setMeshMode', 'setHeatmap', 'setTrail', 'measure', 'captureBatch', 'savePose', 'applyPose', 'selfCheck') ? 'PASS' : 'FAIL', has('setLayout') ? 'đủ hàm' : 'thiếu hàm');
     const sc = TS(), it = TI();
     if (!sc || !it) { row('VIEWPORT2: cần rig đích để kiểm render', 'INFO', 'chưa có rig', 'mở model hoặc chờ nhân vật chuẩn'); return { rows, pass: rows.filter(r => r.status === 'PASS').length, fail: rows.filter(r => r.status === 'FAIL').length }; }
+    // V10-backlog #4 · guard rig 0 xương: không đo, không crash (j0 = roles.spine
+    // ?? joints[0] thành undefined → heatmap FAIL wsel=undefined; 2 hàng đo
+    // hông→đầu / góc khuỷu bị if nuốt lặng) — cùng mẫu early-return INFO của
+    // runQ/runR/runAF; 1 hàng INFO này nói rõ lý do thay cho các hàng đo.
+    if (!sc.joints || !sc.joints.length) { row('VIEWPORT2: rig 0 xương: không áp dụng', 'INFO', 'rig đích chưa có xương', 'không đo rig chưa rig'); return { rows, pass: rows.filter(r => r.status === 'PASS').length, fail: rows.filter(r => r.status === 'FAIL').length }; }
     /* lưu trạng thái để trả lại */
     const savedCam = camState(), savedOpts = { ...VIEW.opts }, savedFrame = S.frame, savedPlaying = S.playing, savedWsel = it.wsel;
     try {

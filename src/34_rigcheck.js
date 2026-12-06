@@ -719,13 +719,13 @@ const RIGCHECK = (() => {
         if (withPre === names.length) return tRes('PASS', `${withPre}/${names.length} xương có tiền tố`, 'mọi xương đều có tiền tố mixamorig:', '');
         if (withPre === 0) return tRes('FAIL', 'không có tiền tố mixamorig:', 'không xương nào có tiền tố mixamorig:', 'Đổi tên xương theo chuẩn Mixamo (thêm tiền tố mixamorig:) hoặc chọn loại rig Tripo.');
         return tRes('WARN', `${withPre}/${names.length} xương có tiền tố`, 'một số xương thiếu tiền tố mixamorig:', 'Đổi tên các xương còn thiếu cho đủ tiền tố mixamorig:.'); } },
-    { id: 'm_count', label: 'Số khớp theo chuẩn Mixamo (21 / 33 / 65)', kinds: ['mixamo'],
-      run(sc) { const n = sc.joints.length; const std = [21, 33, 65];
+    { id: 'm_count', label: 'Số khớp theo chuẩn Mixamo (21 / 33 / 41 / 65)', kinds: ['mixamo'],
+      run(sc) { const n = sc.joints.length; const std = [21, 33, 41, 65];
         let best = std[0], bd = 1e9; for (const s of std) if (Math.abs(n - s) < bd) { bd = Math.abs(n - s); best = s; }
-        const label = best === 21 ? 'Mixamo tối giản (không ngón tay)' : best === 33 ? 'Mixamo chuẩn' : 'Mixamo đầy đủ (có ngón tay)';
+        const label = best === 21 ? 'Mixamo tối giản (không ngón tay)' : best === 33 ? 'Mixamo chuẩn' : best === 41 ? 'Mixamo có ngón tay (trỏ + cái)' : 'Mixamo đầy đủ (có ngón tay)';
         if (bd <= 3) return tRes('PASS', `${n} khớp — chuẩn ${best}`, `khớp chuẩn Mixamo ${best} (${label})`, '');
         if (bd <= 6) return tRes('WARN', `${n} khớp — gần chuẩn ${best}`, `gần chuẩn Mixamo ${best} (lệch ${bd} khớp)`, 'Kiểm tra cây xương xem thừa/thiếu khớp nào so với chuẩn Mixamo.');
-        return tRes('FAIL', `${n} khớp — không khớp chuẩn nào`, `không khớp chuẩn Mixamo 21/33/65 (gần nhất ${best}, lệch ${bd} khớp)`, 'Kiểm tra lại file gốc — có thể rig không phải Mixamo, hoặc bị mất/thừa xương.'); } },
+        return tRes('FAIL', `${n} khớp — không khớp chuẩn nào`, `không khớp chuẩn Mixamo 21/33/41/65 (gần nhất ${best}, lệch ${bd} khớp)`, 'Kiểm tra lại file gốc — có thể rig không phải Mixamo, hoặc bị mất/thừa xương.'); } },
     { id: 'm_spine', label: 'Chuỗi Hips → Spine → Chest → Neck → Head', kinds: ['mixamo'],
       run(sc) { const roles = hasSK ? SK.roles(sc) : {};
         const links = [['spine', 'hips'], ['chest', 'spine'], ['neck', 'chest'], ['head', 'neck']];

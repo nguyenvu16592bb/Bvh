@@ -162,15 +162,35 @@
     return { name: 'bones', pos: new Float32Array(P), nrm: new Float32Array(N), uv: null, jnt: new Uint16Array(J), wgt: new Float32Array(W), idx: new Uint32Array(I), color: [0.7, 0.55, 1, 1], image: null }; }
 
   // ---- kiểm thử
-  $('bTests').onclick = async () => { $('bTests').disabled = true; status('Đang chạy kiểm thử…');
+  // Mục 5 (v10-backlog-fix): nút #bTests có bước hiện tại + ETA + nút Hủy thật.
+  // Mẫu theo import (#imProg/#imStep/#imEta/#imCancel + AbortController,
+  // 37_ui_import.js:26,44-46,71,105) và video (#bRun/#bStop, 12_ui.js:65-76).
+  // runAll(progress, signal) — progress(p, label) đơn điệu, signal dừng giữa
+  // các nhóm; hủy vẫn khôi phục target như chạy xong (11_tests.js, finally).
+  let testCtrl = null;
+  const fmtDur = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  $('bTests').onclick = async () => { if (testCtrl) return; const ctrl = new AbortController(); testCtrl = ctrl;
+    $('bTests').disabled = true; $('bTestCancel').disabled = false; $('bTestCancel').style.display = '';
+    const t0 = performance.now();
+    const setTestProg = (p, label) => { $('tprog').style.width = (p * 100) + '%';
+      if (label) $('tStep').textContent = label + ' · ' + Math.round(p * 100) + '%';
+      const el = (performance.now() - t0) / 1000;
+      $('tEta').textContent = 'đã chạy ' + fmtDur(el) + (p > 0.02 && p < 0.99 ? ' · còn ~' + fmtDur(el * (1 - p) / p) : p >= 0.99 ? ' · đang hoàn tất…' : ''); };
+    setTestProg(0, 'Đang chạy kiểm thử'); status('Đang chạy kiểm thử…');
+    $('bTestCancel').onclick = () => ctrl.abort();
     // V10 (G): chạy lại KHÔNG giữ hàng G cũ. Bộ lọc cũ giữ mọi hàng G có tên
     // không bắt đầu bằng 'Clip mẫu', nhưng hàng G của suite bắt đầu bằng
     // 'Clip "walk"...' nên 49 hàng lượt trước bị giữ lại (1140 → 1189 hàng).
     // Hàng G của lần xuất trước (bAll) cũng là số đo của rig/file cũ nên bỏ
     // cùng — muốn có lại thì bấm Xuất lại (bAll) sau khi chạy test.
-    try { const rows = await TESTS.runAll(p => { $('tprog').style.width = (p * 100) + '%'; }); S.testRows = rows; renderTests();
-      const f = rows.filter(r => r.status === 'FAIL').length; log(`Kiểm thử: ${rows.length} mục, ${f} FAIL`); status(`Kiểm thử xong: ${f} FAIL`); $('bTestJson').disabled = false; }
-    catch (e) { log('Kiểm thử lỗi:', e.message, e.stack); } finally { $('bTests').disabled = false; } };
+    try { const rows = await TESTS.runAll(setTestProg, ctrl.signal); S.testRows = rows; renderTests();
+      const f = rows.filter(r => r.status === 'FAIL').length; log(`Kiểm thử: ${rows.length} mục, ${f} FAIL`); status(`Kiểm thử xong: ${f} FAIL`); $('bTestJson').disabled = false;
+      setTestProg(1, `Xong: ${rows.length} mục, ${f} FAIL`); $('tEta').textContent = 'tổng ' + fmtDur((performance.now() - t0) / 1000); }
+    catch (e) { if (e && e.cancelled) { if (e.rows && e.rows.length) { S.testRows = e.rows; renderTests(); }
+        log(`Kiểm thử đã hủy sau ${fmtDur((performance.now() - t0) / 1000)} — giữ ${e.rows ? e.rows.length : 0} hàng đã chạy`); status('Đã hủy kiểm thử — giữ kết quả đã chạy');
+        $('tStep').textContent = 'Đã hủy — giữ kết quả đã chạy'; $('tEta').textContent = 'đã chạy ' + fmtDur((performance.now() - t0) / 1000); }
+      else log('Kiểm thử lỗi:', e.message, e.stack); }
+    finally { $('bTests').disabled = false; $('bTestCancel').disabled = true; $('bTestCancel').style.display = 'none'; testCtrl = null; } };
   $('tFilter').onchange = renderTests;
   $('bTestJson').onclick = () => dl(JSON.stringify({ date: new Date().toISOString(), ua: navigator.userAgent, rows: S.testRows }, null, 1), 'bvh_html_test_report.json', 'application/json');
   // V10 (E): nhãn tên nhân vật đang kiểm ở pane mục 5 — cập nhật sau mỗi lần

@@ -555,6 +555,11 @@ const TESTS = (() => {
   async function runClipSwitch(rows, targetBefore) {
     const A = window.BVHAPP;
     if (!A || !A.S || !A.S.target || !window.MONK_GLB_B64) { rows.push(row('AC', 'Đổi clip: cần nhân vật chuẩn (MONK_GLB_B64)', 'INFO', 'chưa có rig đích')); return; }
+    // V10-backlog #4 · guard rig 0 xương / rig không clip: không đo, không crash
+    // (AC3 đọc A.S.clips[0].tracks → TypeError khi 0 clip; AC1/AC2 PASS rỗng
+    // trên 0 clip) — cùng mẫu early-return INFO của runQ/runR/runAF.
+    if (!A.S.target.joints || !A.S.target.joints.length) { rows.push(row('AC', 'Đổi clip · rig 0 xương: không áp dụng', 'INFO', 'rig đích chưa có xương', 'không đo rig chưa rig')); return; }
+    if (!(A.S.clips || []).length) { rows.push(row('AC', 'Đổi clip · rig không có clip để đổi', 'INFO', '0 clip', 'không đổi clip khi rig không có clip')); return; }
     let sc = A.S.target, rest = SK.height(sc);
     const box = (anim, k) => { const W = SK.worldAt(sc, anim, Math.min(k, anim.n - 1)); let lo = 1e9, hi = -1e9, nan = 0;
       for (const m of W) for (const v of m) if (!Number.isFinite(v)) nan++;
@@ -711,7 +716,11 @@ const TESTS = (() => {
     v('BVH Export · tư thế nghỉ = frame đầu', { restPose: 'frame0' });
     v('BVH Export · khoá root XZ (rootMotion off)', { rootMotion: false });
     v('BVH Export · khoá root tại chỗ (full)', { rootMotion: false, rootLock: 'full' });
-    v('BVH Export · cắt 1 chu kỳ lặp', { loopCut: true }, r => walk.name === 'Walk' ? r.meta.frames === 19 : (r.meta.frames > 0 && r.meta.frames <= walk.n));
+    // V10-fix12: kỳ vọng số frame = chu kỳ detectLoop đo được trên clip đang đo
+    // (Walk monk 39f -> 19f, Walk Tripo 30f -> 29f, Walk BVH 61f -> theo clip),
+    // không hard-code 19; không tìm thấy chu kỳ thì giữ nguyên clip (walk.n frame).
+    const loopFrames = BVHEXPORT.detectLoop(sc, walk);
+    v('BVH Export · cắt 1 chu kỳ lặp', { loopCut: true }, r => loopFrames != null ? r.meta.frames === loopFrames : r.meta.frames === walk.n);
     v('BVH Export · bỏ End Site', { noEnd: true });
     const all = BVHEXPORT.exportAll(sc, A.S.clips, {});
     // V10: batch xuất đủ clip của rig đích, không hard-code 4 clip hòa thượng
@@ -1665,7 +1674,7 @@ const TESTS = (() => {
   async function runAK(rows) {
     try { await DRACO.runTests(rows, row); } catch (e) { rows.push(row('AK', 'Bộ kiểm thử Draco lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
   }
-  async function runAll(progress = () => {}) {
+  async function runAll(progress = () => {}, signal) {
     const rows = []; const t0 = performance.now();
     // ================= V10 · snapshot + khôi phục rig đích =================
     // Lỗi gốc: AC/W/AZ tự loadMonk('Walk') giữa chừng nên các nhóm live sau đó
@@ -1678,6 +1687,20 @@ const TESTS = (() => {
     const animBefore = A0 && A0.S ? A0.S.anim : null;
     const targetLbl = t => t ? (t.name || '?') + ' · ' + (t.joints ? t.joints.length : 0) + ' xương · ' + ((t.anims || []).length) + ' clip' : 'chưa có rig';
     rows.push(row('A', 'Đang kiểm (V10): rig đích lúc bắt đầu suite', 'INFO', targetLbl(targetBefore), 'các nhóm live đo rig này; nhóm ghi “hòa thượng mẫu” là hồi quy fixture, không phải rig đích'));
+    // ---- Mục 5 (v10-backlog-fix): progress đơn điệu + tên bước + hủy ----
+    // % cũ không đơn điệu: mốc nhóm con (runAdv/runCtrl/runRig: 0.88–0.995) cao
+    // hơn mốc nhóm sau (0.95) nên thanh % nhảy lùi (VERIFY-V10 §5: 99% → 95%).
+    // prog() kẹp % chỉ tăng; label = tên nhóm đang chạy; signal = AbortSignal
+    // từ nút Hủy (#bTestCancel) — kiểm tra giữa các nhóm/chunk, không chọc vào
+    // giữa nhóm đang chạy đồng bộ (nhóm nặng AC/AZ chặn main thread).
+    let lastP = 0, lastLabel = '';
+    const prog = (p, label) => {
+      if (typeof p === 'number' && isFinite(p)) { if (p > lastP) lastP = p > 1 ? 1 : p; }
+      if (label != null && label !== '') lastLabel = label;
+      progress(lastP, lastLabel);
+    };
+    const throwIfCancelled = () => { if (signal && signal.aborted) { const e = new Error('Đã hủy kiểm thử'); e.cancelled = true; e.rows = rows; throw e; } };
+    try {
     // A. toán
     { let e1 = 0, e2 = 0, e3 = 0, e4 = 0; for (let i = 0; i < 300; i++) { const q = rq(), m = M.q2m3(q); e1 = Math.max(e1, M.qangle(q, M.m32q(m)));
         const z = M.m3ToEuler(m, 'ZXY'); e2 = Math.max(e2, M.qangle(q, M.m32q(M.eulerToM3('ZXY', z))));
@@ -1696,10 +1719,11 @@ const TESTS = (() => {
         const r = SOLVE.ik2(A, B, null, T, l1, l2); ik = Math.max(ik, Math.max(0, M.dist(r.T, T) - Math.max(0, M.dist(A, T) - (l1 + l2) * 0.9995))); il = Math.max(il, Math.abs(M.dist(A, r.K) - l1), Math.abs(M.dist(r.K, r.T) - l2)); }
       rows.push(row('A', 'IK 2 xương: chạm đích (khi với tới)', st(ik, 1e-6, 1e-3), (ik * 1000).toFixed(4) + ' mm'));
       rows.push(row('A', 'IK 2 xương: giữ nguyên độ dài xương', st(il, 1e-6, 1e-3), (il * 1000).toFixed(4) + ' mm')); }
-    progress(0.1);
+    prog(0.1, 'A · Toán');
     // D. bộ giải trên chuyển động mẫu có đáp án (cùng khung xương → so vị trí khớp)
     const solved = {};
     for (const kind of ['walk', 'squat', 'wave', 'kick', 'jump', 'turn']) {
+      throwIfCancelled(); prog(null, 'D · Bộ giải \'' + kind + '\'');
       const tk = MOCAP.synth(kind, { seed: 3 }); const cs = MOCAP.clean(tk, {}); const sc = SK.buildSkeleton('mixamo_plain', 1.78, true);
       const t1 = performance.now(); const sol = SOLVE.solve(sc, tk, { root: 'inplace', footLock: false, jump: false, faceFront: false, name: kind }); const dt = (performance.now() - t1) / tk.n;
       // đáp án: vị trí khớp tương đối hông
@@ -1712,7 +1736,7 @@ const TESTS = (() => {
       rows.push(row('D', `Bộ giải "${kind}": thời gian / frame`, st(dt, 4, 20), dt.toFixed(2) + ' ms'));
       if (kind === 'walk') { const tk2 = MOCAP.synth('walk', { seed: 3, dropRate: 0.15, spikeRate: 0.1 }); const c2 = MOCAP.clean(tk2, {});
         rows.push(row('E', 'Làm sạch: lấp điểm mất + lọc ngoại lai (15% frame mất 1 điểm, 10% frame đột biến)', c2.outliers > 0 && c2.filled > 0 ? 'PASS' : 'WARN', `${c2.filled} điểm lấp, ${c2.outliers} giá trị ngoại lai`)); }
-      progress(0.1 + 0.35 * (['walk', 'squat', 'wave', 'kick', 'jump', 'turn'].indexOf(kind) + 1) / 6);
+      prog(0.1 + 0.35 * (['walk', 'squat', 'wave', 'kick', 'jump', 'turn'].indexOf(kind) + 1) / 6, 'D · Bộ giải \'' + kind + '\'');
     }
     // E. hiệu quả làm sạch: rung trước/sau
     { const raw = MOCAP.synth('walk', { seed: 9 }), cl = MOCAP.synth('walk', { seed: 9 }); MOCAP.clean(cl, {}); const j = MOCAP.LM.wrL;
@@ -1723,13 +1747,13 @@ const TESTS = (() => {
       const a = SOLVE.solve(sc, tk, { root: 'inplace', footLock: false }), b = SOLVE.solve(sc, tk, { root: 'feet', footLock: true });
       const qa = SOLVE.quality(sc, a.anim, a), qb = SOLVE.quality(sc, b.anim, b); const sl = q => Math.max(...q.filter(r => r[0].startsWith('Trượt')).map(r => parseFloat(r[1])));
       rows.push(row('E', 'Khoá chân + root motion theo chân trụ: giảm trượt', sl(qb) <= sl(qa) ? 'PASS' : 'WARN', `${sl(qa).toFixed(2)}% → ${sl(qb).toFixed(2)}% H`, `${b.locked} frame·chân được neo`)); }
-    progress(0.5);
+    prog(0.5, 'E · Làm sạch / khoá chân');
     // F. mọi bộ tên rig
     for (const p of Object.keys(SK.PRESETS)) { try { const sc = SK.buildSkeleton(p, 1.7, true); const tk = MOCAP.synth('wave', { seed: 2 }); MOCAP.clean(tk, {});
         const sol = SOLVE.solve(sc, tk, {}); let nan = 0; for (const [, tr] of sol.anim.tracks) for (const v of tr.r) if (!Number.isFinite(v)) nan++;
         rows.push(row('F', `Rig "${SK.PRESETS[p].label}": nhận đủ vai trò xương + giải không NaN`, nan ? 'FAIL' : 'PASS', Object.keys(sol.prep.roles).length + ' vai trò')); }
       catch (e) { rows.push(row('F', `Rig "${p}"`, 'FAIL', e.message)); } }
-    progress(0.6);
+    prog(0.6, 'F · Bộ tên rig');
     // B + C. khứ hồi file
     { const { sc, sol } = solved.walk; const an = sol.anim; an.name = 'Walk';
       const bvh = BVH.write(sc, an, { scale: 100 }); checkBVHText(bvh, rows);
@@ -1756,64 +1780,114 @@ const TESTS = (() => {
       const fT = await FBX.parse((FBX.write(scT, [], {})).buffer); const gT = GLTF.parse(GLTF.write(scT, { anims: [] }).buffer);
       rows.push(row('B', 'Texture nhúng: FBX (Video.Content) và GLB giữ nguyên byte ảnh', fT.meshes[0].image && gT.meshes[0].image && fT.meshes[0].image.bytes.length === png.length && gT.meshes[0].image.bytes.length === png.length ? 'PASS' : 'FAIL', png.length + ' byte'));
     }
-    progress(0.85);
+    prog(0.85, 'B+C · Khứ hồi file');
     // G. chất lượng clip mẫu sau khoá chân
     for (const [kind, preset, o, lbl] of [['walk', 'tripo', {}, 'mặc định'], ['walk', 'tripo', { loop: true }, 'lặp + tự cắt chu kỳ'], ['kick', 'mixamo', {}, 'mặc định'], ['jump', 'mixamo', { loop: true }, 'lặp'], ['squat', 'unreal', {}, 'mặc định']]) {
+      throwIfCancelled(); prog(null, 'G · Clip \'' + kind + '\' / ' + preset);
       const tk = MOCAP.synth(kind, { seed: 4 }); MOCAP.clean(tk, {}); const sc = SK.buildSkeleton(preset, 1.78, true);
       const sol = SOLVE.solve(sc, tk, Object.assign({ root: 'feet', footLock: true, smoothSigma: 0.75 }, o));
       const tag = `Clip "${kind}" trên rig ${preset} (${lbl})`;
       for (const q of SOLVE.quality(sc, sol.anim, sol)) { if (!o.loop && /đầu–cuối/.test(q[0])) continue; rows.push(row('G', tag + ' — ' + q[0], q[2], q[1], q[3])); }
       if (o.loop) rows.push(row('G', tag + ' — số frame sau khi cắt chu kỳ', 'INFO', `${sol.anim.n}/${tk.n}`, `bỏ ${sol.trimmed} frame cuối để khớp pha`));
       if (sol.hipDrop > 0) rows.push(row('G', tag + ' — hạ hông tối đa để chân neo với tới', sol.hipDrop / 1.78 < 0.04 ? 'PASS' : 'WARN', (sol.hipDrop * 100).toFixed(1) + ' cm', '')); }
-    try { await runAdv(rows, progress); } catch (e) { rows.push(row('N', 'Bộ kiểm thử nâng cao lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'N · Nâng cao / Auto-Rig');
+    try { await runAdv(rows, prog); } catch (e) { rows.push(row('N', 'Bộ kiểm thử nâng cao lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'X · Chụp frame');
     try { await runCap(rows); } catch (e) { rows.push(row('X', 'Bộ kiểm thử chụp frame lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AC · Đổi clip');
     try { await runClipSwitch(rows, targetBefore); } catch (e) { rows.push(row('AC', 'Bộ kiểm thử đổi clip lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
-    progress(0.95); try { await PARTS.runTests(rows, row); } catch (e) { rows.push(row('P', 'Bộ kiểm thử bộ phận lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
-    progress(0.97); try { await ARMS.runTests(rows, row); } catch (e) { rows.push(row('O', 'Bộ kiểm thử tay lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
-    try { await runCtrl(rows, progress); } catch (e) { rows.push(row('K', 'Bộ kiểm thử định nghĩa / remap / IK mở rộng lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
-    try { await runRig(rows, progress); } catch (e) { rows.push(row('H', 'Bộ kiểm thử dựng xương / da / IK lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled();
+    prog(0.95, 'P · Bộ phận'); try { await PARTS.runTests(rows, row); } catch (e) { rows.push(row('P', 'Bộ kiểm thử bộ phận lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled();
+    prog(0.97, 'O · Tay'); try { await ARMS.runTests(rows, row); } catch (e) { rows.push(row('O', 'Bộ kiểm thử tay lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'K · Định nghĩa / Remap / IK');
+    try { await runCtrl(rows, prog); } catch (e) { rows.push(row('K', 'Bộ kiểm thử định nghĩa / remap / IK mở rộng lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'H · Dựng xương / Da / IK');
+    try { await runRig(rows, prog); } catch (e) { rows.push(row('H', 'Bộ kiểm thử dựng xương / da / IK lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'Q · Kiểm tra Rig');
     try { await runQ(rows, targetBefore); } catch (e) { rows.push(row('Q', 'Bộ kiểm thử Rig 3DLabTools lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'R · BVH Export');
     try { await runR(rows, targetBefore); } catch (e) { rows.push(row('R', 'Bộ kiểm thử BVH Export lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'S · IK/FK mở rộng');
     try { await runS(rows); } catch (e) { rows.push(row('S', 'Bộ kiểm thử IK/FK mở rộng lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'T · Mocap video');
     try { await runT(rows); } catch (e) { rows.push(row('T', 'Bộ kiểm thử Mocap video lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'U · Viewport');
     try { await runU(rows); } catch (e) { rows.push(row('U', 'Bộ kiểm thử Viewport lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'V · Rig trên viewport');
     try { await runV(rows); } catch (e) { rows.push(row('V', 'Bộ kiểm thử Rig trên viewport lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'W · Import GLB/FBX');
     try { await runW(rows); } catch (e) { rows.push(row('W', 'Bộ kiểm thử Import GLB/FBX lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AL · FBX nâng cao');
     try { await FBX2.runTests(rows, row); } catch (e) { rows.push(row('AL', 'Bộ kiểm thử FBX nâng cao lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'Y · Mobile panels');
     try { await runY(rows); } catch (e) { rows.push(row('Y', 'Bộ kiểm thử Mobile panels lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'Z · Kiểu tay');
     try { await runZ(rows); } catch (e) { rows.push(row('Z', 'Bộ kiểm thử Kiểu tay lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AA · Auto-Rig Gen AI');
     try { await runAA(rows); } catch (e) { rows.push(row('AA', 'Bộ kiểm thử Sửa lỗi Auto-Rig Gen AI lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AP · Tay áo dính thân');
     try { await runAP(rows); } catch (e) { rows.push(row('AP', 'Bộ kiểm thử Tay áo dính thân lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AB · Sửa lỗi hòa thượng');
     try { await runAB(rows); } catch (e) { rows.push(row('AB', 'Bộ kiểm thử Sửa lỗi hòa thượng lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AS · Râu & cổ');
     try { await runAS(rows); } catch (e) { rows.push(row('AS', 'Bộ kiểm thử Râu & cổ lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AD · Auto Gen IK/FK');
     try { await runAD(rows); } catch (e) { rows.push(row('AD', 'Bộ kiểm thử Auto Gen IK/FK lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AE · Công thức chibi');
     try { await runAE(rows); } catch (e) { rows.push(row('AE', 'Bộ kiểm thử Công thức chibi lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AF · Rig Controls');
     try { await runAF(rows); } catch (e) { rows.push(row('AF', 'Bộ kiểm thử Rig Controls lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AG · Skeleton');
     try { await runAG(rows); } catch (e) { rows.push(row('AG', 'Bộ kiểm thử Skeleton lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AH · IK/FK mở rộng tiếp');
     try { await runAH(rows); } catch (e) { rows.push(row('AH', 'Bộ kiểm thử IK/FK mở rộng tiếp lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AI · Skeleton Auto Gen AI');
     try { await runAI(rows); } catch (e) { rows.push(row('AI', 'Bộ kiểm thử Skeleton Auto Gen AI lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AN · Skeleton AI · đặt khớp');
     try { await runAN(rows); } catch (e) { rows.push(row('AN', 'Bộ kiểm thử Skeleton AI · đặt khớp theo hình học lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AT · Vũ khí');
     try { await runAT(rows); } catch (e) { rows.push(row('AT', 'Bộ kiểm thử vũ khí lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AO · Auto Gen Weight');
     try { const s = AUTOGENWEIGHT.selfCheck();
       for (const c of s.checks) rows.push(row('AO', 'Auto Gen Weight · ' + c.name, c.st, c.value, c.detail));
       rows.push(row('AO', 'Auto Gen Weight · TỔNG', s.fail ? 'FAIL' : 'PASS', `${s.pass} PASS / ${s.fail} FAIL`, 'AUTOGENWEIGHT.selfCheck()')); } catch (e) { rows.push(row('AO', 'Bộ kiểm thử Auto Gen Weight lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AJ · File chưa rig');
     try { await runAJ(rows); } catch (e) { rows.push(row('AJ', 'Bộ kiểm thử File chưa rig lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AK · Draco');
     try { await runAK(rows); } catch (e) { rows.push(row('AK', 'Bộ kiểm thử Draco lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AR · Auto Gen Mesh');
     try { const s = await AUTOGENMESH.selfCheck();
       for (const c of s.checks) rows.push(row('AR', 'Auto Gen Mesh · ' + c.name, c.st, c.value, c.detail));
       rows.push(row('AR', 'Auto Gen Mesh · TỔNG', s.fail ? 'FAIL' : 'PASS', `${s.pass} PASS / ${s.fail} FAIL`, 'AUTOGENMESH.selfCheck()')); } catch (e) { rows.push(row('AR', 'Bộ kiểm thử Auto Gen Mesh lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AQ · Chân trong clip Walk');
     try { await runAQ(rows); } catch (e) { rows.push(row('AQ', 'Bộ kiểm thử Chân trong clip Walk lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AU · Mô phỏng mocap');
     try { await runAU(rows); } catch (e) { rows.push(row('AU', 'Bộ kiểm thử Mô phỏng mocap lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AX · BVH Mixamo/Tripo');
     try { await runAX(rows); } catch (e) { rows.push(row('AX', 'Bộ kiểm thử BVH Mixamo/Tripo lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AY · Học Rigify');
     try { await runAY(rows); } catch (e) { rows.push(row('AY', 'Bộ kiểm thử Học Rigify lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AV · Armature');
     try { await runAV(rows); } catch (e) { rows.push(row('AV', 'Bộ kiểm thử Armature lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AW · Rigify');
     try { await runAW(rows); } catch (e) { rows.push(row('AW', 'Bộ kiểm thử Rigify lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AZ · Sửa 2 bug');
     try { await runAZ(rows); } catch (e) { rows.push(row('AZ', 'Bộ kiểm thử Sửa 2 bug (Z-up + xuất nhầm clip) lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'V9 · IK/FK Control Rig');
     try { await runV9(rows); } catch (e) { rows.push(row('V9', 'Bộ kiểm thử IK/FK Control Rig (V9) lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'AM · Snapshot');
     try { await SNAPSHOT.runTests(rows, row); } catch (e) { rows.push(row('AM', 'Bộ kiểm thử Snapshot lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    } catch (e) {
+      // Mục 5: hủy giữa chừng vẫn ghi 1 hàng INFO + giữ các hàng đã chạy
+      // (e.rows) để handler hiển thị; finally bên dưới vẫn khôi phục target.
+      if (e && e.cancelled) rows.push(row('A', 'Kiểm thử đã hủy giữa chừng', 'INFO', rows.length + ' hàng đã chạy · ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s', 'đã bấm Hủy — giữ lại các hàng đã chạy, rig đích đã trả lại'));
+      throw e;
+    } finally {
     // V10 · cuối suite: nếu target đổi giữa chừng (vd. user import lúc đang
     // chạy test — chọn snapshot + ghi INFO, không disable input Import), ghi
     // 1 hàng INFO rồi trả lại đúng rig đích lúc bắt đầu + clip đang phát.
+    // Mục 5: đặt trong finally để HỦY giữa chừng cũng khôi phục như chạy xong.
     try {
       const curT = A0 && A0.S ? A0.S.target : null;
       if (targetBefore && curT !== targetBefore)
@@ -1823,8 +1897,9 @@ const TESTS = (() => {
       if (targetBefore && A0.S.target !== targetBefore) await A0.setTarget(targetBefore, { skipAutoSolve: true });
       if (animBefore && A0.S.clips.some(c => c.name === animBefore.name)) A0.playClip(animBefore.name);
     } catch (e) { /* khôi phục lỗi thì giữ nguyên đích — không làm hỏng bảng test */ }
+    }
     rows.push(row('A', 'Tổng thời gian chạy kiểm thử', 'INFO', ((performance.now() - t0) / 1000).toFixed(2) + ' s'));
-    progress(1);
+    prog(1, 'Kiểm thử xong');
     return rows;
   }
   /* kiểm thử file vừa xuất: đọc lại từng định dạng, so với clip gốc, kiểm cấu trúc */
