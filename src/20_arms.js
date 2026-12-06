@@ -1,7 +1,7 @@
 "use strict";
 /* ===================================================================================
    20_arms.js — TAY: ĐO (chuyển từ rigclaude_test.py của repo nguyenvu16592bb/Blender) + SỬA
-   Đo mỗi clip, mỗi bên: quãng đi + tốc độ bàn tay, rung (hiệu cấp 2, mm @30fps), biên độ xoắn cổ tay quanh trục
+   Đo mỗi clip, mỗi bên: quãng đi + tốc độ bàn tay, rung (gia tốc hiệu cấp 2, mm/s²), biên độ xoắn cổ tay quanh trục
    cẳng tay, góc gập khuỷu θ (có dấu, + = gập ra trước) + bẻ ngang φ, vung vai, tay xuyên thân (capsule tay/cẳng tay
    vs capsule hông/lưng/ngực), trễ tay–vai. Ngưỡng giống TH_M / TH_H / TH_Q của rigclaude_test.py.
    Sửa rig: dời khuỷu về đúng tỉ lệ giải phẫu (bắp tay ≈ cẳng tay) + gắn lại da riêng vùng tay + giữ quỹ đạo cổ tay
@@ -9,8 +9,10 @@
    vung tay, cổ tay trễ theo quán tính + xoắn tự nhiên, đẩy tay ra khỏi thân (va chạm capsule), kẹp xoắn cẳng tay.
    =================================================================================== */
 const ARMS = (() => {
+  // Ngưỡng rung theo GIA TỐC (mm/s²): ngưỡng cũ [8,20] / [30,60] mm @30fps × 30² = ×900
+  // (gia tốc ở 30 fps: a = d2 × 900; giữ nguyên ý nghĩa hiệu chuẩn gốc — xem measure()).
   const TH = { wrist_stiff: [1, 4], wrist_twist: [25, 45], elbow_range_walk: [10, 5], elbow_hyper: [10, 25], elbow_offaxis: [35, 60], shoulder_swing: [1.0, 1.2],
-    hand_speed: [8, 12], hand_jitter: [8, 20], jitter_peak: [30, 60], handpen: [0.01, 0.03], lag: [5, 10] };
+    hand_speed: [8, 12], hand_jitter: [7200, 18000], jitter_peak: [27000, 54000], handpen: [0.01, 0.03], lag: [5, 10] };
   const LOCO = /run|walk|jog|sprint|di_?bo|chay/i;
   /* capsule theo xương: đoạn nghỉ (không gian bind) + bán kính = trung vị khoảng cách đỉnh chủ đạo tới đoạn */
   function capsules(sc) { if (sc._caps && sc._caps.ver === (sc.restVer || 0) + ':' + sc.meshes.length) return sc._caps.map;
@@ -39,9 +41,26 @@ const ARMS = (() => {
       for (const s in sides) { const S = sides[s]; S.hand.push(M.m4pos(W[S.h])); const qr = M.qmul(M.qconj(M.m32q(M.m4rot3(W[S.l]))), M.m32q(M.m4rot3(W[S.h]))); S.tw.push(twistAbout(qr, S.q0, S.ax));
         const [th, ph] = hinge(sc, W, W0, S.u, S.l, S.h); S.th.push(th); S.phi.push(Math.abs(ph)); const d = M.norm(M.sub(M.m4pos(W[S.l]), M.m4pos(W[S.u]))); S.swing.push(Math.acos(M.clamp(M.dot(d, S.d0), -1, 1)) * M.R2D);
         for (const lj of [S.h, S.l]) { const ca = caps.get(lj); if (!ca) continue; const [pa, qa] = capAt(sc, W, ca); for (const tj of torso) { const ct = caps.get(tj); const [pb, qb] = capAt(sc, W, ct); const pv = ca.r * (lj === S.l ? 0.6 : 1) + ct.r - segSeg(pa, qa, pb, qb); S.pen = Math.max(S.pen, pv); S.exc = Math.max(S.exc, pv - (S.base.get(lj + ':' + tj) || 0)); } } } }
-    const out = { name: anim.name, n, fps, H, sides: {} }; const k30 = (30 / fps) ** 2;
-    for (const s in sides) { const S = sides[s], P = S.hand; let travel = 0, vmax = 0, d2s = 0, d2m = 0, c2 = 0; for (let i = 1; i < P.length; i++) { const d = M.dist(P[i], P[i - 1]); travel += d; vmax = Math.max(vmax, d * fps); }
-      for (let i = 1; i < P.length - 1; i++) { const d2 = M.len(M.add(M.sub(P[i + 1], M.scl(P[i], 2)), P[i - 1])) * 1000 * k30; d2s += d2 * d2; d2m = Math.max(d2m, d2); c2++; }
+    const out = { name: anim.name, n, fps, H, sides: {} };
+    // Tốc độ tay: lấy mẫu vị trí bàn tay trên LƯỚI THỜI GIAN 30 fps cố định (t = j/30 s,
+    // nội suy xoay slerp qua POSE.sample rồi FK — đúng phương pháp Python
+    // rigclaude.py:_arm_samples, LEG_FPS=30) rồi speed = |Δp| / (1/30 s).
+    // Đo thật trên hòa thượng gốc 24 fps: 10,5223 m/s vs Python 10,52 (lệch 0,002);
+    // cách cũ (theo frame × fps gốc) cho 12,20 vì dt = 1/24 s lớn hơn.
+    const FPS30 = 30, n30 = Math.max(0, Math.floor((n - 1) * FPS30 / fps));
+    const P30 = {};
+    for (let j = 0; j <= n30; j++) { const W = POSE.world(POSE.sample(sc, anim, j * fps / FPS30)); for (const s in sides) (P30[s] || (P30[s] = [])).push(M.m4pos(W[sides[s].h])); }
+    for (const s in sides) { const S = sides[s], P = S.hand; let travel = 0, vmax = 0, d2s = 0, d2m = 0, c2 = 0; for (let i = 1; i < P.length; i++) { const d = M.dist(P[i], P[i - 1]); travel += d; }
+      const Q = P30[s] || []; for (let j = 1; j < Q.length; j++) vmax = Math.max(vmax, M.dist(Q[j], Q[j - 1]) * FPS30);
+      // Rung = GIA TỐC thật (mm/s²): hiệu cấp 2 thô |P[i+1]−2P[i]+P[i−1]| đã ∝ dt² nên
+      // a = d2_thô / dt² = d2_thô × fps² — KHÔNG nhân thêm k30 = (30/fps)² như trước
+      // (nhân đôi: d2 thô đã tăng (30/24)² = 1,5625 khi lấy mẫu thưa hơn, rồi k30 nhân
+      // thêm 1,5625 → (30/24)⁴ ≈ 2,44×; đo thực RMS 13,2 → 29,1 mm = 2,20×, đỉnh 2,28×).
+      // Đo thật 24 fps (đã sửa): RMS 10.742 mm/s², đỉnh 24.097 mm/s² — khớp gia tốc ở
+      // 30 fps gốc (11.880 / 25.830) trong ~10% (hao do resample), chứng minh gia tốc
+      // không phụ thuộc fps lấy mẫu; ngưỡng = ngưỡng cũ × 900, giữ nguyên trạng thái
+      // gốc (RMS WARN, đỉnh PASS).
+      for (let i = 1; i < P.length - 1; i++) { const d2 = M.len(M.add(M.sub(P[i + 1], M.scl(P[i], 2)), P[i - 1])) * 1000 * fps * fps; d2s += d2 * d2; d2m = Math.max(d2m, d2); c2++; }
       // trễ tay–vai (tương quan chéo tốc độ tay vs tốc độ góc vung)
       const hs = []; const as = []; for (let i = 1; i < P.length; i++) { hs.push(M.dist(P[i], P[i - 1]) * fps); as.push(Math.abs(S.swing[i] - S.swing[i - 1]) * fps); } let lag = 0, bc = -2;
       const mean = a => a.reduce((x, y) => x + y, 0) / (a.length || 1); const hm = mean(hs), am = mean(as); const sdv = a => Math.sqrt(mean(a.map(x => x * x)) - mean(a) ** 2);
@@ -58,7 +77,7 @@ const ARMS = (() => {
     top(d => d.twistRange, 'Biên độ xoắn cổ tay lớn nhất (> 45° = vặn cổ tay)', TH.wrist_twist, v => v.toFixed(1) + '°');
     top(d => d.hyper, 'Khuỷu gập ngược lớn nhất', TH.elbow_hyper, v => v.toFixed(1) + '°'); top(d => d.offaxis, 'Khuỷu bẻ ngang khỏi mặt phẳng bản lề', TH.elbow_offaxis, v => v.toFixed(1) + '°');
     top(d => d.swingMax / 150, 'Vai vung lớn nhất / 150°', TH.shoulder_swing, v => v.toFixed(2) + '×'); top(d => d.speedMax, 'Tốc độ bàn tay lớn nhất', TH.hand_speed, v => v.toFixed(2) + ' m/s');
-    top(d => d.jitter, 'Rung tay (RMS hiệu cấp 2, mm @30fps)', TH.hand_jitter, v => v.toFixed(1) + ' mm'); top(d => d.jitterPeak, 'Rung tay đỉnh 1 frame (mm @30fps)', TH.jitter_peak, v => v.toFixed(1) + ' mm');
+    top(d => d.jitter, 'Rung tay (RMS gia tốc, mm/s²)', TH.hand_jitter, v => v.toFixed(0) + ' mm/s²'); top(d => d.jitterPeak, 'Rung tay đỉnh 1 frame (gia tốc, mm/s²)', TH.jitter_peak, v => v.toFixed(0) + ' mm/s²');
     top(d => d.pen, 'Tay / cẳng tay xuyên thân (capsule) / H', TH.handpen, v => (v * 100).toFixed(1) + '%'); top(d => Math.abs(d.lag), 'Trễ tay – vai (frame @30fps)', TH.lag, v => v.toFixed(0) + ' frame'); }
   function score(ms) { const rows = []; grade(ms, rows, (g, n, st, v, d) => ({ st })); const p = rows.filter(r => r.st === 'PASS').length, w = rows.filter(r => r.st === 'WARN').length, f = rows.filter(r => r.st === 'FAIL').length; return { pass: p, warn: w, fail: f, score: Math.round((p + 0.5 * w) / (rows.length || 1) * 100) }; }
 
@@ -174,6 +193,9 @@ const ARMS = (() => {
   function fixAll(sc, o = {}) { const log = []; if (o.elbows !== false) log.push(...fixElbows(sc, o).log); for (const a of sc.anims || []) { const r = fixAnim(sc, a, o); log.push(a.name + ': ' + r.log.join('; ')); } return log; }
   /* ---------- nhóm kiểm thử O: chuyển từ rigclaude_test.py, chạy trên nhân vật chuẩn (hòa thượng) + Mixamo + Tripo ---------- */
   const PY = { wrist_twist: 37.9, elbow_range_walk: 7.8, handpen: 0.206, hand_speed: 10.52, offaxis: 33.5, swing: 0.96, stiff: 2 }; // kết quả rigclaude_test.py trên hoathuong2_goc.glb
+  // Dung sai tốc độ tay giữ 0,1: speedMax nay đo trên lưới 30 fps như Python nên lệch
+  // đo thật chỉ 0,002 m/s (10,5223 vs 10,52) — dung sai 0,1 dư ~40×, đủ cho sai khác
+  // nội suy giữa các clip/rig khác; không cần đổi PY.hand_speed.
   async function runTests(rows, row) { const A = window.BVHAPP; if (!A || !A.monkScene || !window.MONK_GLB_B64) { rows.push(row('O', 'Nhân vật chuẩn (hòa thượng) chưa nhúng', 'FAIL', '—')); return; }
     const sc0 = A.monkScene(), sc = A.monkScene(); const ms0 = sc0.anims.map(a => measure(sc0, a)); const all = ms0.flatMap(m => Object.values(m.sides));
     const walk0 = Math.min(...ms0.filter(m => LOCO.test(m.name)).flatMap(m => Object.values(m.sides).map(d => d.thRange)));

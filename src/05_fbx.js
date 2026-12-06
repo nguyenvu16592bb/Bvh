@@ -186,7 +186,18 @@ const FBX = (() => {
           const kt = child(cv, 'KeyTime').props[0], kv = child(cv, 'KeyValueFloat').props[0]; const ts = Array.from(kt, x => Number(x) / Number(TICKS));
           tEnd = Math.max(tEnd, ts[ts.length - 1] || 0); comp[c.prop.slice(-1)] = { ts, vs: Array.from(kv) }; }
         if (/Rotation/.test(what)) ent.r = comp; else if (/Translation/.test(what)) ent.t = comp; curvesByNode.set(node, ent); }
-      const fps = 30, n = Math.max(2, Math.round(tEnd * fps) + 1), tracks = new Map();
+      // fps gốc từ lưới KeyTime của stack này (Đội 2 — GLB→FBX, sửa hard-code 30 fps):
+      // bước nhỏ nhất giữa 2 key liên tiếp (bỏ qua dt < 4 ms: key trùng/lệch), snap về
+      // chuẩn [12,24,25,30,60,120] nếu lệch ≤ 12%. Writer 05 ghi KeyTime dày theo
+      // an.fps nên đọc lại khôi phục đúng fps đã ghi. Không có dt → CustomFrameRate
+      // toàn cục (nếu hợp lệ 1–240), cuối cùng fallback 30. Ghi fpsSource vào clip.
+      const dts = [];
+      for (const ent of curvesByNode.values()) for (const kk of ['r', 't']) { const comp = ent[kk]; if (!comp) continue;
+        for (const ax of ['X', 'Y', 'Z']) { const c = comp[ax]; if (!c || !c.ts || c.ts.length < 2) continue;
+          for (let i = 1; i < c.ts.length; i++) { const dt = c.ts[i] - c.ts[i - 1]; if (dt > 0) dts.push(dt); } } }
+      const customRate = gs.CustomFrameRate ? gs.CustomFrameRate[0] : null;
+      const { fps, source: fpsSource } = detectFpsFromKeys(dts, customRate);
+      const n = Math.max(2, Math.round(tEnd * fps) + 1), tracks = new Map();
       const ev = (c, t) => { if (Array.isArray(c)) return c[0]; const { ts, vs } = c; if (t <= ts[0]) return vs[0]; if (t >= ts[ts.length - 1]) return vs[vs.length - 1];
         let i = 0, j = ts.length - 1; while (j - i > 1) { const m = (i + j) >> 1; if (ts[m] <= t) i = m; else j = m; } const u = (t - ts[i]) / (ts[j] - ts[i] || 1); return vs[i] + (vs[j] - vs[i]) * u; };
       for (const [node, ent] of curvesByNode) { const tr = {};
@@ -194,10 +205,27 @@ const FBX = (() => {
           for (let k = 1; k < n; k++) { let d = 0; for (let c = 0; c < 4; c++) d += R[k * 4 + c] * R[(k - 1) * 4 + c]; if (d < 0) for (let c = 0; c < 4; c++) R[k * 4 + c] *= -1; } tr.r = R; }
         if (ent.t) { const Tt = new Float32Array(n * 3); for (let k = 0; k < n; k++) { const t = k / fps; Tt.set([ev(ent.t.X, t) * toM, ev(ent.t.Y, t) * toM, ev(ent.t.Z, t) * toM], k * 3); } tr.t = Tt; }
         tracks.set(node, tr); }
-      sc.anims.push({ name: objName(st.props[1]).replace(/^.*\|/, ''), fps, n, tracks });
+      sc.anims.push({ name: objName(st.props[1]).replace(/^.*\|/, ''), fps, n, tracks, fpsSource });
     }
     sc.extra.fbx = { version, unit: usf, up, upDetected: upLabel, upCorrected };
     return sc;
+  }
+
+  // ---- fps gốc từ lưới KeyTime (Đội 2 — GLB→FBX; dùng chung logic với 03_gltf.js) ----
+  // Xem ghi chú ở điểm gọi trong parse(): grid = dt nhỏ nhất (≥ 4 ms), snap chuẩn ≤ 12%.
+  const FPS_STANDARD_FBX = [12, 24, 25, 30, 60, 120];
+  function detectFpsFromKeys(dts, customRate) {
+    let grid = Infinity;
+    for (const dt of dts) if (dt >= 0.004 && dt < grid) grid = dt;
+    if (isFinite(grid) && grid > 0) {
+      const raw = 1 / grid;
+      let best = FPS_STANDARD_FBX[0], bd = Infinity;
+      for (const f of FPS_STANDARD_FBX) { const d = Math.abs(raw - f) / f; if (d < bd) { bd = d; best = f; } }
+      if (bd <= 0.12) return { fps: best, source: 'keytime-grid' };
+      return { fps: Math.min(240, Math.max(1, Math.round(raw))), source: 'keytime-grid' };
+    }
+    if (customRate && customRate > 0 && customRate <= 240) return { fps: customRate, source: 'custom-frame-rate' };
+    return { fps: 30, source: 'fallback-30' };
   }
 
   /* ---------------- ghi ---------------- */

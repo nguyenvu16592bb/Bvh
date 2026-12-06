@@ -27,7 +27,7 @@
   </div>`;
   skin.appendChild(sec);
   const out = h => { $('mfOut').innerHTML = h; };
-  const fmt = m => m && m.ok ? `ToanPhongCuoc_FBX · pen tay L <b>${m.penL}%</b> / R <b>${m.penR}%</b> (ngưỡng 3%) · xoắn max <b>${m.twistMax}°</b> (ngưỡng WARN 25°) · rung max <b>${m.jitterMax} mm</b> (${A.esc(m.jitterClip || '')}, ngưỡng WARN 8 mm)<br>` +
+  const fmt = m => m && m.ok ? `ToanPhongCuoc_FBX · pen tay L <b>${m.penL}%</b> / R <b>${m.penR}%</b> (ngưỡng 3%) · xoắn max <b>${m.twistMax}°</b> (ngưỡng WARN 25°) · rung max <b>${m.jitterMax} mm/s²</b> (${A.esc(m.jitterClip || '')}, ngưỡng WARN 7200 mm/s²)<br>` +
     `Nhóm O: ${m.scoreO.pass} đạt / ${m.scoreO.warn} cảnh báo / ${m.scoreO.fail} lỗi · điểm ${m.scoreO.score}<br>` +
     `Rò weight: <b>${m.leaks}</b> đỉnh · weight chân L/R: <b>${m.legShareL}% / ${m.legShareR}%</b> (lệch ${(m.asym * 100).toFixed(1)}%, ngưỡng WARN 3%)` : 'không phải hòa thượng mẫu' + (m ? ': ' + A.esc(m.reason || '') : '');
   const busy = b => { for (const id of ['mfMeasure', 'mfApply', 'mfUndo', 'mfShots', 'mfSelf', 'mfBeard', 'mfBeardUndo', 'mfBeardMeasure']) { const e = $(id); if (e) e.disabled = b; } };
@@ -46,7 +46,7 @@
       S.clips = sc.anims.slice(); A.renderClips && A.renderClips(); for (const f of S.onTarget || []) try { f(sc); } catch (e) {}
       const b = r.before, a = r.after;
       out(`<b>Đã áp bản sửa (${r.ms} ms)</b> — pen L ${b.penL}% → <b>${a.penL}%</b> · pen R ${b.penR}% → <b>${a.penR}%</b> (ngưỡng 3%)<br>` +
-        `Xoắn max ${b.twistMax}° → <b>${a.twistMax}°</b> · rung max ${b.jitterMax} mm → <b>${a.jitterMax} mm</b><br>` +
+        `Xoắn max ${b.twistMax}° → <b>${a.twistMax}°</b> · rung max ${b.jitterMax} mm/s² → <b>${a.jitterMax} mm/s²</b><br>` +
         `Nhóm O: FAIL ${b.scoreO.fail} → <b>${a.scoreO.fail}</b> · WARN ${b.scoreO.warn} → ${a.scoreO.warn} · điểm ${b.scoreO.score} → <b>${a.scoreO.score}</b><br>` +
         `Rò weight ${b.leaks} → <b>${a.leaks}</b> đỉnh (gỡ ${r.weights.leaksFixed}, váy trên gối theo hông ${r.weights.skirtFixed} đỉnh) · chân L/R ${b.legShareL}%/${b.legShareR}% → <b>${a.legShareL}%/${a.legShareR}%</b><br>` +
         (r.beard && r.beard.ok && r.beard.after ? `Râu: ${r.beard.after.n} đỉnh (lõi ${r.beard.after.core}) · max Neck lõi ${r.beard.before.maxNeckCore} → <b>${r.beard.after.maxNeckCore}</b> · xoay cổ 30° lệch lõi max ${r.beard.before.rot['neckYaw+30'].coreMaxMm} mm → <b>${r.beard.after.rot['neckYaw+30'].coreMaxMm} mm</b>` : 'Râu: chưa sửa (xem nút “Sửa weight râu”).'));

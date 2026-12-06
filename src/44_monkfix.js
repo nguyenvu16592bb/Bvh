@@ -33,7 +33,9 @@
    =================================================================================== */
 const MONKFIX = (() => {
   const CLIP = 'ToanPhongCuoc_FBX';
-  const TH = { pen: 0.03, penTarget: 0.015, twistWarn: 25, twistTarget: 24, jitterWarn: 8, asymWarn: 0.03 };
+  // jitterWarn theo gia tốc (mm/s²): ngưỡng cũ 8 mm @30fps × 30² = 7200
+  // (ARMS.measure nay trả jitter là gia tốc; xem 20_arms.js).
+  const TH = { pen: 0.03, penTarget: 0.015, twistWarn: 25, twistTarget: 24, jitterWarn: 7200, asymWarn: 0.03 };
   const _st = new WeakMap(); // sc -> { applied, report, orig: { clips: Map, weights: [...] } }
   const state = sc => { let s = _st.get(sc); if (!s) { s = { applied: false, report: null, orig: null }; _st.set(sc, s); } return s; };
 
@@ -599,7 +601,7 @@ const MONKFIX = (() => {
         ok('Pen tay L < 3% (ToanPhongCuoc_FBX)', r.after.penL < 3, r.before.penL + '% → ' + r.after.penL + '%');
         ok('Pen tay R < 3%', r.after.penR < 3, r.before.penR + '% → ' + r.after.penR + '%');
         ok('Xoắn cổ tay max < 25° (hết WARN)', r.after.twistMax < 25, r.before.twistMax + '° → ' + r.after.twistMax + '°');
-        ok('Rung tay max < 8 mm (hết WARN)', r.after.jitterMax < 8, r.before.jitterMax + ' mm → ' + r.after.jitterMax + ' mm');
+        ok('Rung tay max < 7200 mm/s² (hết WARN)', r.after.jitterMax < 7200, r.before.jitterMax + ' mm/s² → ' + r.after.jitterMax + ' mm/s²');
         ok('Nhóm O hết FAIL', r.after.scoreO.fail === 0, `FAIL ${r.before.scoreO.fail} → ${r.after.scoreO.fail}, WARN ${r.before.scoreO.warn} → ${r.after.scoreO.warn}, điểm ${r.before.scoreO.score} → ${r.after.scoreO.score}`);
         ok('Rò weight giảm rõ (về 0 sau fixLeaks, không sinh rò mới)', r.after.leaks < r.before.leaks && r.after.leaks === 0, r.before.leaks + ' → ' + r.after.leaks + ' đỉnh');
         ok('Lệch weight chân L/R < 3%', r.after.asym < 0.03, r.before.legShareL + '%/' + r.before.legShareR + '% → ' + r.after.legShareL + '%/' + r.after.legShareR + '%');

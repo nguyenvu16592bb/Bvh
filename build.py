@@ -7,7 +7,7 @@ MODULAR (mac dinh) — `python3 build.py`:
     "use strict"; window.MONK_GLB_B64="<base64>"; (~2,15 MB text, < 3,5 MB
     nen day qua connector duoc; KHONG doi code tinh nang, trang chay ngay
     sau khi day — GLB goc la binary nen truoc day KHONG co tren GitHub).
-  * Moi src/[0-9][0-9]_*.js duoc them '"use strict";' dau file (neu chua co).
+  * Moi src/[0-9]*_*.js duoc them '"use strict";' dau file (neu chua co).
     LY DO (bay 1): ban 1-file cu noi toan bo JS vao 1 <script> voi tien to
     "use strict" duy nhat — tat ca code dang chay strict mode. Tach thanh
     tung <script src> rieng ma khong them prologue se doi ngu nghia chay
@@ -33,9 +33,22 @@ import glob, os, base64, sys, re
 
 STRICT = '"use strict";\n'
 MONK_JS = 'src/99_monk_glb.js'
-# [0-9][0-9] — bao ca 86..93 (V9 IK/FK); loai 99_monk_glb.js (file du lieu GLB,
-# nap rieng dau tien, KHONG duoc noi vao bundle JS keo trung lap base64 2,1 MB).
-JS_FILES = sorted(f for f in glob.glob('src/[0-9][0-9]_*.js') if f != MONK_JS)
+# [0-9]* — khớp cả tiền tố 2 chữ số (01..98) lẫn 3 chữ số (100..314, ...);
+# loai 99_monk_glb.js (file du lieu GLB, nap rieng dau tien, KHONG duoc noi
+# vao bundle JS keo trung lap base64 2,1 MB). Đội 3 (vòng GLB→FBX): glob cũ
+# [0-9][0-9] bỏ sót module 94–98 (đã có file nhưng bvh.html committed không nạp)
+# và mọi module 3 chữ số; sửa theo tiền lệ 111_secondary.js:446 / 113_aigen.js:532.
+# LƯU Ý thứ tự nạp: sorted() xếp theo chuỗi nên 100..109 nạp TRƯỚC 10_pose.js /
+# 11_tests.js / 12_ui.js (BVHAPP mới tạo ở 12_ui.js:308) — module 100+ nào deref
+# window.BVHAPP ở top-level mà không guard sẽ ném lỗi lúc nạp (xem TEAM-3-REPORT).
+# Đội 2 (vòng SỬA 4 LỖI NẠP, 2026-12-06): sắp xếp SỐ HỌC theo số đầu tên file —
+# 12_ui.js nạp trước mọi module 100+, khớp thứ tự CaRong.html (01..12..98, 100..314);
+# 99_monk_glb.js vẫn nạp đầu riêng, 313/314 vẫn sau 12_ui.js. Đồng số đầu thì
+# tie-break theo tên file đầy đủ (vd. 123_qa.js trước 123_qacapture.js).
+def _num_key(f):
+    m = re.match(r'src/(\d+)_', f)
+    return (int(m.group(1)) if m else 10 ** 9, f)
+JS_FILES = sorted((f for f in glob.glob('src/[0-9]*_*.js') if f != MONK_JS), key=_num_key)
 CSS_FILE = 'src/00_shell.css'
 SHELL = 'src/00_shell.html'
 ASSET = 'assets/hoathuong2.glb'

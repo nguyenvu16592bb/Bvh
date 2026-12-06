@@ -157,7 +157,7 @@ details.sec>div{padding:2px 12px 10px}
   <aside>
     <div class="tabs" id="tabs">
       <button data-t="src" class="on">1 · Nguồn</button><button data-t="rig">2 · Rig đích</button><button data-t="solve">3 · Giải &amp; lọc</button>
-      <button data-t="exp">4 · Xuất</button><button data-t="test">5 · Kiểm thử</button><button data-t="bone">6 · Xương</button><button data-t="skin">7 · Da &amp; weight</button><button data-t="pose">8 · IK / FK</button><button data-t="def">9 · Định nghĩa · Hình · Remap</button><button data-t="adv">10 · Nâng cao · Auto-Rig</button><button data-t="help">Hướng dẫn</button>
+      <button data-t="exp">4 · Xuất</button><button data-t="test">5 · Kiểm thử</button><button data-t="bone">6 · Xương</button><button data-t="skin">7 · Da &amp; weight</button><button data-t="pose">8 · IK / FK</button><button data-t="def">9 · Định nghĩa · Hình · Remap</button><button data-t="adv">10 · Nâng cao · Auto-Rig</button><button data-t="help">Hướng dẫn</button><button data-t="carongio">★ Nhập / Xuất</button><button data-t="aigen">🤖 AI Generate</button>
     </div>
     <div class="pane on" id="p-src">
       <h3>Video → điểm khớp (MediaPipe Pose)</h3>
@@ -590,6 +590,22 @@ FBX: Lcl Rotation XYZ: R = Rz·Ry·Rx (độ),  KTime = giây × 46 186 158 000,
       • MediaPipe Pose chỉ có 33 điểm: không có ngón tay chi tiết (chỉ hướng bàn tay), không có xoắn cẳng tay.<br>
       • MediaPipe tải từ jsDelivr và Google Storage lần đầu (cần mạng); sau đó trình duyệt lưu cache. Có thể chọn file mô hình .task riêng.<br>
       • FBX xuất ra theo cấu trúc FBX của Blender (định dạng nhị phân 7.4, không nén). Đã kiểm thử khứ hồi trong trang; nên mở thử trong phần mềm đích trước khi dùng hàng loạt.</div>
+    </div>
+    <!-- Đội 2 (vòng SỬA 4 LỖI NẠP, 2026-12-06): 2 pane lấy đúng mẫu CaRong.html
+         (tab data-t + pane id khớp handler tab ở 12_ui.js:15-16: pane 'p-'+data-t).
+         #p-aigen: đích mount của 114 (#aigenbox/#aiprovbox) + 242/244/248/249/250/252
+         (kế hoạch tách tab ở 254_ui_aigen_match_qc.js:352) — trước đây pane vắng nên
+         114 ném lỗi mới ở :69 sau khi sửa thứ tự nạp. #p-carongio: đích mount của
+         118 (#corebox) + 130 (#qarepairbox, nhánh CaRong) + 312 (#arch5box); pane chỉ
+         có tiêu đề + ghi chú, KHÔNG copy nội dung import/export của CaRong để tránh
+         trùng id với #fModel/#fAnim đã có ở tab Rig đích / Nguồn. -->
+    <div class="pane" id="p-carongio">
+      <h3>Nhập / Xuất chung — GLB / FBX / BVH</h3>
+      <div class="note">Panel chung cho cả 2 chế độ (mẫu CaRong). Panel Core Engine (#corebox, 118), QA Auto Repair (#qarepairbox, 130) và 5-Layer Contract (#arch5box, 312) tự mount vào pane này. Nhập model/animation dùng tab <b>2 · Rig đích</b> và <b>1 · Nguồn</b> như cũ.</div>
+    </div>
+    <div class="pane" id="p-aigen">
+      <h3>🤖 AI Generate — Motion Plan · Text/Image · Motion · Style · Transition · Combo · Physics · Batch (procedural)</h3>
+      <div class="note"><b>Không có model AI thật nào kết nối</b> — "AI generation" = Prompt Interpreter + procedural (bảng tư thế → IK → nội suy). Mọi clip ghi <code>source:'procedural', model:null</code>. Panel của vòng CASCADEUR AI (114 + 241–252) tự mount vào pane này.</div>
     </div>
     <div id="log"></div>
   </aside>

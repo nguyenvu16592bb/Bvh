@@ -172,12 +172,18 @@
   function covered(el) { // nút có bị panel nào che không? chấm điểm giữa nút xem phần tử trên cùng là gì
     if (!el || !elVisible(el)) return null;
     const r = el.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    // Team 4b (Y): tâm nút nằm ngoài viewport → elementFromPoint(x, y) luôn trả
+    // null, đó không phải bằng chứng nút bị che — coi là không bị che.
+    if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return null;
     const hit = document.elementFromPoint(x, y);
     if (!hit) return 'không chấm được điểm';
     if (hit === el || el.contains(hit)) return null;
     return (hit.id ? '#' + hit.id : hit.className ? '.' + String(hit.className).split(' ')[0] : hit.tagName);
   }
   function selfCheck(opts) {
+    // Team 4b (Y): quét lại DOM lúc kiểm để c.panels là số panel hiện tại
+    // (56 pane + overlay = 64) thay vì snapshot 26 panel lúc nạp.
+    scan();
     opts = opts || {};
     const out = { narrow: isNarrow(), vw: innerWidth, vh: innerHeight, thresholdPx: NARROW_PX, lsKey: LS_KEY,
       panels: panels.size, collapsed: Object.keys(state.collapsed).filter(k => state.collapsed[k]).length,

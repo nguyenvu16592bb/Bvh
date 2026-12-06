@@ -65,21 +65,43 @@ const GLTF = (() => {
         sc.meshes.push({ name: (g.meshes[n.mesh].name || 'mesh') + (rigid >= 0 ? '_prop' : ''), pos: P, nrm: N, uv: UV, jnt: J, wgt: Wt, idx: I, color: mat.color, image: mat.image, rigidTo: rigid });
       }
     });
-    // animation → lấy mẫu 30 fps
+    // animation → lấy mẫu theo fps gốc (lưới sampler times; fallback 30 — xem detectFps)
     sc.anims = (g.animations || []).map((an, ai) => {
       const chans = an.channels.filter(c => c.target.node != null && ['rotation', 'translation', 'scale'].includes(c.target.path));
       let t1 = 0; const samp = an.samplers.map(s => { const T = acc(s.input), V = acc(s.output); t1 = Math.max(t1, T[T.length - 1] || 0); return { T, V, interp: s.interpolation || 'LINEAR' }; });
-      const fps = 30, n = Math.max(2, Math.round(t1 * fps) + 1), tracks = new Map();
+      const { fps, fpsSource, fpsGrid } = detectFps(samp);
+      const n = Math.max(2, Math.round(t1 * fps) + 1), tracks = new Map();
       for (const c of chans) { if (c.target.path === 'scale') continue; const s = samp[c.sampler], nc = c.target.path === 'rotation' ? 4 : 3;
         const out = new Float32Array(n * nc);
         for (let k = 0; k < n; k++) { const v = sampleKey(s, k / fps, nc); out.set(v, k * nc); }
         if (nc === 4) { for (let k = 1; k < n; k++) { let d = 0; for (let c2 = 0; c2 < 4; c2++) d += out[k * 4 + c2] * out[(k - 1) * 4 + c2]; if (d < 0) for (let c2 = 0; c2 < 4; c2++) out[k * 4 + c2] *= -1; } }
         const tr = tracks.get(c.target.node) || {}; tr[nc === 4 ? 'r' : 't'] = out; tracks.set(c.target.node, tr); }
-      return { name: an.name || ('Anim' + ai), fps, n, tracks };
+      return { name: an.name || ('Anim' + ai), fps, n, tracks, fpsSource, fpsGrid };
     });
     sc.extra.gltf = { json: g, bin, skinIndex: si };
     sc.name = (g.asset && g.asset.extras && g.asset.extras.title) || 'model';
     return sc;
+  }
+  // ---- fps gốc từ lưới thời gian của sampler (Đội 2 — GLB→FBX, sửa hard-code 30 fps) ----
+  // Lưới = bước nhỏ nhất giữa 2 key liên tiếp trong mọi sampler input (bỏ qua dt < 4 ms:
+  // key trùng/lệch, tránh 1 cặp key sát nhau đẩy fps lên trời). Median/mode KHÔNG dùng
+  // được: clip key thưa (vd. Idle fixture 2: median dt 0,267 s → "3,75 fps", mode 6 fps)
+  // trong khi mọi time đều nằm trên lưới 1/30 s (min dt = 0,0333 s → 30 fps đúng).
+  // Snap về chuẩn [12,24,25,30,60,120] (cùng bảng FPS_STANDARD của 109_export.js) nếu
+  // lệch ≤ 12% (29,97 → 30; 23,976 → 24); ngoài ra giữ fps thô làm tròn (kẹp 1–240).
+  // Không có sampler times (clip chỉ có 1 key) → fallback 30, ghi rõ fpsSource để
+  // 313_glb2fbx.js báo cáo thành thật trong report.
+  const FPS_STANDARD = [12, 24, 25, 30, 60, 120];
+  function detectFps(samp) {
+    let grid = Infinity;
+    for (const s of samp) { const T = s && s.T; if (!T || T.length < 2) continue;
+      for (let k = 1; k < T.length; k++) { const dt = T[k] - T[k - 1]; if (dt >= 0.004 && dt < grid) grid = dt; } }
+    if (!isFinite(grid) || grid <= 0) return { fps: 30, fpsSource: 'fallback-30', fpsGrid: null };
+    const raw = 1 / grid;
+    let best = FPS_STANDARD[0], bd = Infinity;
+    for (const f of FPS_STANDARD) { const d = Math.abs(raw - f) / f; if (d < bd) { bd = d; best = f; } }
+    const fps = bd <= 0.12 ? best : Math.min(240, Math.max(1, Math.round(raw)));
+    return { fps, fpsSource: 'sampler-grid', fpsGrid: +grid.toFixed(6) };
   }
   function sampleKey(s, t, nc) {
     const T = s.T, V = s.V, cub = s.interp === 'CUBICSPLINE', st = cub ? 3 : 1;

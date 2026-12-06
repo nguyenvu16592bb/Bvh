@@ -44,7 +44,7 @@
   <aside>
     <div class="tabs" id="tabs">
       <button data-t="src" class="on">1 · Nguồn</button><button data-t="rig">2 · Rig đích</button><button data-t="solve">3 · Giải &amp; lọc</button>
-      <button data-t="exp">4 · Xuất</button><button data-t="test">5 · Kiểm thử</button><button data-t="bone">6 · Xương</button><button data-t="skin">7 · Da &amp; weight</button><button data-t="pose">8 · IK / FK</button><button data-t="def">9 · Định nghĩa · Hình · Remap</button><button data-t="adv">10 · Nâng cao · Auto-Rig</button><button data-t="help">Hướng dẫn</button>
+      <button data-t="exp">4 · Xuất</button><button data-t="test">5 · Kiểm thử</button><button data-t="bone">6 · Xương</button><button data-t="skin">7 · Da &amp; weight</button><button data-t="pose">8 · IK / FK</button><button data-t="def">9 · Định nghĩa · Hình · Remap</button><button data-t="adv">10 · Nâng cao · Auto-Rig</button><button data-t="help">Hướng dẫn</button><button data-t="carongio">★ Nhập / Xuất</button><button data-t="aigen">🤖 AI Generate</button>
     </div>
     <div class="pane on" id="p-src">
       <h3>Video → điểm khớp (MediaPipe Pose)</h3>
@@ -135,8 +135,7 @@
       <div class="row"><button class="btn" id="bTests">Chạy toàn bộ kiểm thử</button><button class="btn sec" id="bTestJson" disabled>Tải báo cáo .json</button></div>
       <div class="prog"><i id="tprog"></i></div>
       <!-- Mục 5 (v10-backlog-fix): bước hiện tại + ETA + nút Hủy — mẫu theo
-           import (#imStep/#imEta/#imCancel, 37_ui_import.js:26). Bản này là
-           bản inline của pane trong src/00_shell.html:248-249 (đã sửa cùng). -->
+           import (#imStep/#imEta/#imCancel, 37_ui_import.js:26). -->
       <div class="row"><span class="mono" id="tStep">Chưa chạy kiểm thử.</span><span class="mono" id="tEta"></span><button class="btn sec" id="bTestCancel" disabled style="display:none">Hủy</button></div>
       <div class="score" id="tScore"></div>
       <div class="note" id="tTarget">Đang kiểm: chưa có rig đích.</div>
@@ -479,6 +478,22 @@ FBX: Lcl Rotation XYZ: R = Rz·Ry·Rx (độ),  KTime = giây × 46 186 158 000,
       • MediaPipe tải từ jsDelivr và Google Storage lần đầu (cần mạng); sau đó trình duyệt lưu cache. Có thể chọn file mô hình .task riêng.<br>
       • FBX xuất ra theo cấu trúc FBX của Blender (định dạng nhị phân 7.4, không nén). Đã kiểm thử khứ hồi trong trang; nên mở thử trong phần mềm đích trước khi dùng hàng loạt.</div>
     </div>
+    <!-- Đội 2 (vòng SỬA 4 LỖI NẠP, 2026-12-06): 2 pane lấy đúng mẫu CaRong.html
+         (tab data-t + pane id khớp handler tab ở 12_ui.js:15-16: pane 'p-'+data-t).
+         #p-aigen: đích mount của 114 (#aigenbox/#aiprovbox) + 242/244/248/249/250/252
+         (kế hoạch tách tab ở 254_ui_aigen_match_qc.js:352) — trước đây pane vắng nên
+         114 ném lỗi mới ở :69 sau khi sửa thứ tự nạp. #p-carongio: đích mount của
+         118 (#corebox) + 130 (#qarepairbox, nhánh CaRong) + 312 (#arch5box); pane chỉ
+         có tiêu đề + ghi chú, KHÔNG copy nội dung import/export của CaRong để tránh
+         trùng id với #fModel/#fAnim đã có ở tab Rig đích / Nguồn. -->
+    <div class="pane" id="p-carongio">
+      <h3>Nhập / Xuất chung — GLB / FBX / BVH</h3>
+      <div class="note">Panel chung cho cả 2 chế độ (mẫu CaRong). Panel Core Engine (#corebox, 118), QA Auto Repair (#qarepairbox, 130) và 5-Layer Contract (#arch5box, 312) tự mount vào pane này. Nhập model/animation dùng tab <b>2 · Rig đích</b> và <b>1 · Nguồn</b> như cũ.</div>
+    </div>
+    <div class="pane" id="p-aigen">
+      <h3>🤖 AI Generate — Motion Plan · Text/Image · Motion · Style · Transition · Combo · Physics · Batch (procedural)</h3>
+      <div class="note"><b>Không có model AI thật nào kết nối</b> — "AI generation" = Prompt Interpreter + procedural (bảng tư thế → IK → nội suy). Mọi clip ghi <code>source:'procedural', model:null</code>. Panel của vòng CASCADEUR AI (114 + 241–252) tự mount vào pane này.</div>
+    </div>
     <div id="log"></div>
   </aside>
 </main>
@@ -576,5 +591,137 @@ FBX: Lcl Rotation XYZ: R = Rz·Ry·Rx (độ),  KTime = giây × 46 186 158 000,
 <script src="src/91_ui_footlock.js"></script>
 <script src="src/92_constraints.js"></script>
 <script src="src/93_ui_constraints.js"></script>
+<script src="src/94_constraints2.js"></script>
+<script src="src/95_ui_constraints2.js"></script>
+<script src="src/96_accurig.js"></script>
+<script src="src/97_ui_accurig.js"></script>
+<script src="src/98_cascadeur.js"></script>
+<script src="src/100_ui_cascadeur.js"></script>
+<script src="src/101_viewport.js"></script>
+<script src="src/102_ui_viewport.js"></script>
+<script src="src/103_timeline.js"></script>
+<script src="src/104_ui_timeline.js"></script>
+<script src="src/105_traj.js"></script>
+<script src="src/106_ui_traj.js"></script>
+<script src="src/107_mocap.js"></script>
+<script src="src/108_ui_mocap.js"></script>
+<script src="src/109_export.js"></script>
+<script src="src/110_ui_export.js"></script>
+<script src="src/111_secondary.js"></script>
+<script src="src/112_ui_secondary.js"></script>
+<script src="src/113_aigen.js"></script>
+<script src="src/114_ui_aigen.js"></script>
+<script src="src/115_aiassistant.js"></script>
+<script src="src/116_ui_aiassistant.js"></script>
+<script src="src/117_core.js"></script>
+<script src="src/118_ui_core.js"></script>
+<script src="src/119_analyzer.js"></script>
+<script src="src/120_ui_analyzer.js"></script>
+<script src="src/121_perf.js"></script>
+<script src="src/122_ui_perf.js"></script>
+<script src="src/123_qa.js"></script>
+<script src="src/123_qacapture.js"></script>
+<script src="src/123_video_mocap.js"></script>
+<script src="src/124_ui_qa.js"></script>
+<script src="src/124_ui_qacapture.js"></script>
+<script src="src/124_ui_video_mocap.js"></script>
+<script src="src/125_qa.js"></script>
+<script src="src/125_qadebug.js"></script>
+<script src="src/126_ui_qa.js"></script>
+<script src="src/126_ui_qadebug.js"></script>
+<script src="src/127_qatest.js"></script>
+<script src="src/128_ui_qatest.js"></script>
+<script src="src/129_qarepair.js"></script>
+<script src="src/130_ui_qarepair.js"></script>
+<script src="src/131_qavideo.js"></script>
+<script src="src/132_ui_qavideo.js"></script>
+<script src="src/133_qadash.js"></script>
+<script src="src/134_ui_qadash.js"></script>
+<script src="src/135_videomocap.js"></script>
+<script src="src/136_ui_videomocap.js"></script>
+<script src="src/137_mocapedit.js"></script>
+<script src="src/138_ui_mocapedit.js"></script>
+<script src="src/139_mocapio.js"></script>
+<script src="src/140_ui_mocapio.js"></script>
+<script src="src/149_autopose.js"></script>
+<script src="src/150_ui_autopose.js"></script>
+<script src="src/151_autopose_fingers.js"></script>
+<script src="src/152_ui_autopose_fingers.js"></script>
+<script src="src/153_poselib.js"></script>
+<script src="src/154_ui_poselib.js"></script>
+<script src="src/155_animedit2.js"></script>
+<script src="src/156_ui_animedit2.js"></script>
+<script src="src/157_animedit_tools.js"></script>
+<script src="src/158_ui_animedit_tools.js"></script>
+<script src="src/159_clipset12.js"></script>
+<script src="src/160_ui_clipset12.js"></script>
+<script src="src/161_video_import.js"></script>
+<script src="src/162_ui_video_import.js"></script>
+<script src="src/165_pose3d.js"></script>
+<script src="src/166_ui_pose3d.js"></script>
+<script src="src/167_multicam.js"></script>
+<script src="src/168_ui_multicam.js"></script>
+<script src="src/169_model_registry.js"></script>
+<script src="src/170_ui_model_registry.js"></script>
+<script src="src/171_three_runtime.js"></script>
+<script src="src/172_ui_three_runtime.js"></script>
+<script src="src/173_fps_export.js"></script>
+<script src="src/174_ui_fps_export.js"></script>
+<script src="src/175_editor_video.js"></script>
+<script src="src/176_ui_editor_video.js"></script>
+<script src="src/177_cleanup2.js"></script>
+<script src="src/178_ui_cleanup2.js"></script>
+<script src="src/179_project_save.js"></script>
+<script src="src/180_ui_project_save.js"></script>
+<script src="src/181_library_profiles.js"></script>
+<script src="src/182_ui_library_profiles.js"></script>
+<script src="src/201_testlab.js"></script>
+<script src="src/202_ui_testlab.js"></script>
+<script src="src/241_aigen_plan.js"></script>
+<script src="src/242_ui_aigen_plan.js"></script>
+<script src="src/243_aigen_image.js"></script>
+<script src="src/244_ui_aigen_image.js"></script>
+<script src="src/245_aigen_poseplus.js"></script>
+<script src="src/246_ui_aigen_poseplus.js"></script>
+<script src="src/247_aigen_motion.js"></script>
+<script src="src/248_ui_aigen_motion.js"></script>
+<script src="src/249_aigen_transition.js"></script>
+<script src="src/250_aigen_combo.js"></script>
+<script src="src/251_aigen_physics_batch.js"></script>
+<script src="src/252_ui_aigen_physics_batch.js"></script>
+<script src="src/253_aigen_match_qc.js"></script>
+<script src="src/254_ui_aigen_match_qc.js"></script>
+<script src="src/281_ai_core.js"></script>
+<script src="src/282_ui_aicore.js"></script>
+<script src="src/283_model_manager.js"></script>
+<script src="src/284_ui_modelmanager.js"></script>
+<script src="src/285_rig_assistant.js"></script>
+<script src="src/286_ui_rig_assistant.js"></script>
+<script src="src/287_director.js"></script>
+<script src="src/288_ui_director.js"></script>
+<script src="src/289_motion_profile.js"></script>
+<script src="src/290_ui_motion_profile.js"></script>
+<script src="src/291_combat_metadata.js"></script>
+<script src="src/292_ui_combat_metadata.js"></script>
+<script src="src/293_variation.js"></script>
+<script src="src/294_ui_variation.js"></script>
+<script src="src/295_matching.js"></script>
+<script src="src/296_ui_matching.js"></script>
+<script src="src/297_style_transfer.js"></script>
+<script src="src/298_ui_style_transfer.js"></script>
+<script src="src/299_image_pose.js"></script>
+<script src="src/300_ui_image_pose.js"></script>
+<script src="src/301_frame_analyzer.js"></script>
+<script src="src/302_ui_frame_analyzer.js"></script>
+<script src="src/303_batch_factory.js"></script>
+<script src="src/304_ui_batch_factory.js"></script>
+<script src="src/305_export_presets.js"></script>
+<script src="src/306_ui_export_presets.js"></script>
+<script src="src/307_aistudio_ui.js"></script>
+<script src="src/308_ui_aistudio_ui.js"></script>
+<script src="src/311_layer_contract.js"></script>
+<script src="src/312_ui_layercontract.js"></script>
+<script src="src/313_glb2fbx.js"></script>
+<script src="src/314_ui_glb2fbx.js"></script>
 </body>
 </html>

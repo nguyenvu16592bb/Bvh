@@ -30,6 +30,12 @@
    V9. IK/FK Control Rig (Đội G, v9): selfCheck của 5 module mới
        (CTRLBONES/IKPOLE/IKFKBLEND/FOOTLOCK/CONSTRAINTS) trên rig đích
    AJ. Import file chưa rig / không animation (Đội A, v8)
+   BA. GLB → FBX trực tiếp (Đội 3, vòng glb2fbx): UI 314 + window.GLB2FBX (313)
+       — MÃ AJ ĐÃ CÓ CHỦ (IMPORT2.runTests, runAJ) nên audit ghi "AJ trống" là SAI;
+       dùng BA (chưa ai dùng) để khỏi trộn hàng với nhóm AJ cũ. Đo verts/xương/clip/
+       texture/fps/frame count + digest track FNV-1a (không so md5 thô vì FBX.write
+       random id + timestamp — tiền lệ AZ). Chạy trên GLB monk nhúng trong trang +
+       2 fixture (fetch fixtures/*.glb, 404 → INFO theo mẫu nhóm W/AZ).
    AK. Import Draco (Đội B, v8): giải mã KHR_draco_mesh_compression, phát hiện Meshopt
    AM. Snapshot (Đội D, v8): ảnh tham chiếu + snapshot trạng thái rig
    =================================================================================== */
@@ -717,8 +723,9 @@ const TESTS = (() => {
     v('BVH Export · khoá root XZ (rootMotion off)', { rootMotion: false });
     v('BVH Export · khoá root tại chỗ (full)', { rootMotion: false, rootLock: 'full' });
     // V10-fix12: kỳ vọng số frame = chu kỳ detectLoop đo được trên clip đang đo
-    // (Walk monk 39f -> 19f, Walk Tripo 30f -> 29f, Walk BVH 61f -> theo clip),
-    // không hard-code 19; không tìm thấy chu kỳ thì giữ nguyên clip (walk.n frame).
+    // (Walk monk 39f -> 19f @30fps, Walk Tripo 30f -> 29f, Walk BVH 61f -> theo clip;
+    // Walk monk 31f@24 -> 15f), không hard-code 19; không tìm thấy chu kỳ thì
+    // giữ nguyên clip (walk.n frame).
     const loopFrames = BVHEXPORT.detectLoop(sc, walk);
     v('BVH Export · cắt 1 chu kỳ lặp', { loopCut: true }, r => loopFrames != null ? r.meta.frames === loopFrames : r.meta.frames === walk.n);
     v('BVH Export · bỏ End Site', { noEnd: true });
@@ -1505,10 +1512,10 @@ const TESTS = (() => {
     };
     const fetchBuf = async f => { const r = await fetch(f); if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); };
     try {
-      // ---- BUG 1 + BUG 2 trên file Attack (Z-up, 180f) ----
+      // ---- BUG 1 + BUG 2 trên file Attack (Z-up; clip nguồn 144f @ 24fps — kỳ vọng frame theo số đo, không hard-code 180) ----
       let bufA = null;
       try { bufA = await fetchBuf('fbx-test/zup-bug1/hoathuongTL_attack.fbx'); }
-      catch (e) { if (/HTTP 404/.test(e.message)) infoSkip(['Z-up · phát hiện trục thật "-Z"', 'Z-up · cao nguồn 2,00 m', 'Z-up · nguồn sau parse đứng thẳng', 'Z-up · sau retarget đứng thẳng, Hips Y đổi theo frame', 'Z-up · BVH xuất ra đọc lại vẫn đứng thẳng', 'Z-up · GLB xuất ra đọc lại vẫn đứng thẳng', 'Z-up · FBX xuất ra đọc lại vẫn đứng thẳng', 'Xuất nhầm clip · Xem nguồn đổi đúng rig nguồn + clip gốc 180f', 'Xuất nhầm clip · Xem đích khôi phục đích + clip _Retarget_sim 180f', 'Xuất nhầm clip · xuất sau Xem nguồn/đích = xuất trực tiếp', 'Xuất nhầm clip · xuất sau Áp kết quả cũng đúng clip'], 'thiếu fixture hoathuongTL_attack.fbx (HTTP 404)'); else throw e; }
+      catch (e) { if (/HTTP 404/.test(e.message)) infoSkip(['Z-up · phát hiện trục thật "-Z"', 'Z-up · cao nguồn 2,00 m', 'Z-up · nguồn sau parse đứng thẳng', 'Z-up · sau retarget đứng thẳng, Hips Y đổi theo frame', 'Z-up · BVH xuất ra đọc lại vẫn đứng thẳng', 'Z-up · GLB xuất ra đọc lại vẫn đứng thẳng', 'Z-up · FBX xuất ra đọc lại vẫn đứng thẳng', 'Xuất nhầm clip · Xem nguồn đổi đúng rig nguồn + clip gốc', 'Xuất nhầm clip · Xem đích khôi phục đích + clip _Retarget_sim', 'Xuất nhầm clip · xuất sau Xem nguồn/đích = xuất trực tiếp', 'Xuất nhầm clip · xuất sau Áp kết quả cũng đúng clip'], 'thiếu fixture hoathuongTL_attack.fbx (HTTP 404)'); else throw e; }
       let dA = null, simA = null;
       if (bufA) {
         const ld = await MS.loadSourceBuffer(bufA, 'hoathuongTL_attack.fbx');
@@ -1522,26 +1529,32 @@ const TESTS = (() => {
         az.push(push('Z-up · nguồn sau parse đứng thẳng', upSrc.ok ? 'PASS' : 'FAIL', `Head−Hips ≥ ${upSrc.minGap} m ở f0/72/143`, 'probe_zup_bug1 sourcePose: hipsY 0,37–0,40 · headY 1,07–1,11'));
         simA = MS.simulate(clipA.name, monk, { footLock: true, loopSmooth: 4 });
         if (!simA.ok) throw new Error('mô phỏng Attack lỗi: ' + (simA.missing || []).join('; '));
+        // Team 4b (AZ): kỳ vọng frame = số frame đo được trên clip đang đo.
+        // Clip nguồn thực 144f @ 24fps (5,96 s; parser detect đúng 24fps, không
+        // hard-code 30fps → 180f cũ là ảo ảnh). Retarget giữ nguyên frame nên
+        // expF = simA.anim.n = clipA.n; xuất/đọc lại cũng phải giữ đúng expF.
+        // KHÔNG hard-code 144 thay cho 180 — clip nguồn khác sẽ cho expF khác.
+        const expF = simA.anim.n;
         const upSim = upright(monk, simA.anim, 0.3);
-        az.push(push('Z-up · sau retarget đứng thẳng, Hips Y đổi theo frame', upSim.ok && upSim.hipsRange > 0.01 && simA.anim.n === 180 ? 'PASS' : 'FAIL', `Head−Hips ≥ ${upSim.minGap} m · Hips Y đổi ${upSim.hipsRange} m · ${simA.anim.n}f`, 'probe_zup_bug1 poseLock: f0 hipsY 0,579 headY 1,131 · f72 0,544/1,088 · f143 0,545/1,089'));
+        az.push(push('Z-up · sau retarget đứng thẳng, Hips Y đổi theo frame', upSim.ok && upSim.hipsRange > 0.01 && simA.anim.n === clipA.n ? 'PASS' : 'FAIL', `Head−Hips ≥ ${upSim.minGap} m · Hips Y đổi ${upSim.hipsRange} m · ${simA.anim.n}f`, 'probe_zup_bug1 poseLock: f0 hipsY 0,579 headY 1,131 · f72 0,544/1,088 · f143 0,545/1,089'));
         dA = await exportAll(monk, simA.anim);
         for (const k of ['bvh', 'glb', 'fbx']) {
           const back = dA[k].scBack, an = back.anims[0];
           const up = upright(back, an, k === 'bvh' ? 30 : 0.3);
-          az.push(push(`Z-up · ${k.toUpperCase()} xuất ra đọc lại vẫn đứng thẳng`, up.ok && dA[k].frames === 180 ? 'PASS' : 'FAIL', `${dA[k].frames}f · Head−Hips ≥ ${up.minGap} ${k === 'bvh' ? 'cm' : 'm'} · take "${dA[k].takeName.slice(0, 30)}"`, 'probe_zup_bug1 reparse: BVH 57,924/113,116 cm · GLB/FBX 0,579/1,131 m ở f0'));
+          az.push(push(`Z-up · ${k.toUpperCase()} xuất ra đọc lại vẫn đứng thẳng`, up.ok && dA[k].frames === expF ? 'PASS' : 'FAIL', `${dA[k].frames}f · Head−Hips ≥ ${up.minGap} ${k === 'bvh' ? 'cm' : 'm'} · take "${dA[k].takeName.slice(0, 30)}"`, 'probe_zup_bug1 reparse: BVH 57,924/113,116 cm · GLB/FBX 0,579/1,131 m ở f0'));
         }
         // ---- BUG 2: Xem nguồn → Xem đích → xuất (đọc đúng S.target/S.anim lúc xuất) ----
         const rSrc = await MS.showSource();
-        az.push(push('Xuất nhầm clip · Xem nguồn đổi đúng rig nguồn + clip gốc 180f', rSrc.ok && A.S.target === srcA && A.S.anim && A.S.anim.n === 180 && /Retarget$/.test(A.S.anim.name) ? 'PASS' : 'FAIL', `target=${A.S.target && A.S.target.name} · anim="${A.S.anim && A.S.anim.name}" ${A.S.anim && A.S.anim.n}f`, 'trước sửa S.anim bị ghi đè sau await setTarget'));
+        az.push(push('Xuất nhầm clip · Xem nguồn đổi đúng rig nguồn + clip gốc', rSrc.ok && A.S.target === srcA && A.S.anim && A.S.anim.n === clipA.n && /Retarget$/.test(A.S.anim.name) ? 'PASS' : 'FAIL', `target=${A.S.target && A.S.target.name} · anim="${A.S.anim && A.S.anim.name}" ${A.S.anim && A.S.anim.n}f`, 'trước sửa S.anim bị ghi đè sau await setTarget'));
         const rTgt = await MS.showTarget();
-        az.push(push('Xuất nhầm clip · Xem đích khôi phục đích + clip _Retarget_sim 180f', rTgt.ok && A.S.target === monk && A.S.anim === simA.anim && /Retarget_sim$/.test(A.S.anim.name) && A.S.anim.n === 180 ? 'PASS' : 'FAIL', `target=${A.S.target && A.S.target.name} · anim="${A.S.anim && A.S.anim.name}" ${A.S.anim && A.S.anim.n}f`, 'probe_wrongclip regression.viewToggleAgain'));
+        az.push(push('Xuất nhầm clip · Xem đích khôi phục đích + clip _Retarget_sim', rTgt.ok && A.S.target === monk && A.S.anim === simA.anim && /Retarget_sim$/.test(A.S.anim.name) && A.S.anim.n === expF ? 'PASS' : 'FAIL', `target=${A.S.target && A.S.target.name} · anim="${A.S.anim && A.S.anim.name}" ${A.S.anim && A.S.anim.n}f`, 'probe_wrongclip regression.viewToggleAgain'));
         const dB = await exportAll(A.S.target, A.S.anim);
-        const sameB = ['bvh', 'glb', 'fbx'].every(k => dB[k].digest === dA[k].digest && dB[k].frames === 180);
+        const sameB = ['bvh', 'glb', 'fbx'].every(k => dB[k].digest === dA[k].digest && dB[k].frames === expF);
         const takeOk = /Retarget_sim$/.test(dB.glb.takeName) && /Retarget_sim$/.test(dB.fbx.takeName);
         az.push(push('Xuất nhầm clip · xuất sau Xem nguồn/đích = xuất trực tiếp', sameB && takeOk ? 'PASS' : 'FAIL', `BVH ${dB.bvh.digest} · GLB ${dB.glb.digest} · FBX ${dB.fbx.digest} (trực tiếp: ${dA.bvh.digest}/${dA.glb.digest}/${dA.fbx.digest})`, 'trước sửa đường B ra clip demo "Mocap" 61f, digest BVH 8c8bf033 · GLB 747ace2d · FBX 37cb0094'));
         const rAp = MS.applyToViewport();
         const dC = await exportAll(A.S.target, A.S.anim);
-        az.push(push('Xuất nhầm clip · xuất sau Áp kết quả cũng đúng clip', rAp.ok && dC.bvh.digest === dA.bvh.digest && dC.bvh.frames === 180 ? 'PASS' : 'FAIL', `BVH ${dC.bvh.digest} (trực tiếp ${dA.bvh.digest}) · ${dC.bvh.frames}f`, 'probe_wrongclip pathC_afterApply'));
+        az.push(push('Xuất nhầm clip · xuất sau Áp kết quả cũng đúng clip', rAp.ok && dC.bvh.digest === dA.bvh.digest && dC.bvh.frames === expF ? 'PASS' : 'FAIL', `BVH ${dC.bvh.digest} (trực tiếp ${dA.bvh.digest}) · ${dC.bvh.frames}f`, 'probe_wrongclip pathC_afterApply'));
       }
       // ---- BUG 2: Attack ≠ Run (2 clip khác nhau thật) ----
       try {
@@ -1578,6 +1591,184 @@ const TESTS = (() => {
     }
     const nPass = az.filter(r => r.status === 'PASS').length, nFail = az.filter(r => r.status === 'FAIL').length, nInfo = az.filter(r => r.status === 'INFO').length;
     rows.push(row('AZ', 'Sửa 2 bug (Z-up + xuất nhầm clip) · TỔNG', nFail ? 'FAIL' : nInfo ? 'INFO' : 'PASS', `${nPass} PASS / ${nFail} FAIL / ${nInfo} INFO / ${az.length} hàng`, 'probe_zup_bug1 + probe_wrongclip_bug2'));
+  }
+  /* ===================== BA · GLB → FBX trực tiếp (Đội 3, vòng glb2fbx) =====================
+     Đo đường chuyển đổi trực tiếp GLB → FBX (314_ui + 313 GLB2FBX), KHÔNG qua
+     S.target/S.anim/retarget. Kỳ vọng (đo trước/sau bằng parse, không so md5 thô):
+     verts/polys/xương/clip giữ nguyên; texture: ảnh trong file GLB → 1 texture
+     baseColor/mesh ở v1 (normal + metallicRoughness MẤT — đã báo trước trong UI,
+     assert == 1 là ĐÚNG thiết kế v1, không phải FAIL); fps GIỮ THEO GỐC (Đội 2 đã
+     sửa hard-code 30 fps ở 03_gltf.js:detectFps + 05_fbx.js:detectFpsFromKeys — so
+     fps từng clip trước/sau phải BẰNG NHAU, không assert == 30); frame count từng
+     clip sau FBX.parse == trước (GLTF.parse); vị trí khớp sau roundtrip ≤ 15 mm
+     (ngưỡng FBX nhóm G); digest track FNV-1a chỉ để đối chiếu (Euler≠quaternion nên
+     digest trước/sau KHÁC nhau là bình thường — không assert bằng nhau).
+     verifyBack là ASYNC (313) — phải await; clips trong verifyBack/report là DANH
+     SÁCH [{name,frames,fps}], không phải số — so bằng .length.
+     Fixture: fetch 'fixtures/*.glb' cạnh bvh.html (404 → INFO, mẫu W/AZ). 0 clip:
+     dựng GLB 0 clip từ monk bằng GLTF.write(keepOriginal, anims=[]) rồi convert. */
+  async function runBA(rows) {
+    const A = window.BVHAPP;
+    const push = (name, status, value, detail = '') => { const r = row('BA', name, status, value, detail); rows.push(r); ba.push(r); return r; };
+    const ba = [];
+    // Thêm option BA vào dropdown lọc #tFilter (00_shell.html ngoài phạm vi Đội 3 nên
+    // không sửa shell — chèn option bằng JS lúc chạy suite, mẫu các nhóm tự mount UI).
+    try { const f = document.getElementById('tFilter');
+      if (f && !f.querySelector('option[value="BA"]')) { const o = document.createElement('option');
+        o.value = 'BA'; o.textContent = 'BA · GLB → FBX trực tiếp';
+        const bang = f.querySelector('option[value="!"]'); f.insertBefore(o, bang || null); } } catch (e) { /* lọc thiếu option thì suite vẫn chạy đủ hàng */ }
+    const digest = an => { let h = 0x811c9dc5;
+      const mix = u8 => { for (let i = 0; i < u8.length; i++) { h ^= u8[i]; h = Math.imul(h, 0x01000193) >>> 0; } };
+      for (const j of [...an.tracks.keys()].sort((a, b) => a - b)) { const tr = an.tracks.get(j);
+        if (tr.r) mix(new Uint8Array(tr.r.buffer, tr.r.byteOffset, tr.r.byteLength));
+        if (tr.t) mix(new Uint8Array(tr.t.buffer, tr.t.byteOffset, tr.t.byteLength)); }
+      return ('0000000' + h.toString(16)).slice(-8); };
+    const jsonInfo = buf => { try { const dv = new DataView(buf); const len = dv.getUint32(12, true);
+      const g = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, len)));
+      return { images: (g.images || []).length, animNames: (g.animations || []).map(a => a.name || '') }; } catch (e) { return null; } };
+    const counts = sc => ({ verts: sc.meshes.reduce((s, m) => s + m.pos.length / 3, 0),
+      polys: sc.meshes.reduce((s, m) => s + m.idx.length / 3, 0), bones: sc.joints.length,
+      clips: (sc.anims || []).length, textures: sc.meshes.filter(m => m.image && m.image.bytes).length,
+      clipNames: (sc.anims || []).map(a => a.name).sort() });
+    const fetchBuf = async f => { const r = await fetch(f); if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); };
+    // ---- UI 314 (không cần 313) ----
+    const g2f = id => document.getElementById(id);
+    const inExp = document.getElementById('p-exp') && document.getElementById('p-exp').contains(g2f('g2fFile'));
+    push('UI 314 · panel "Chuyển GLB → FBX" trong tab 4 · Xuất (#g2fFile/#g2fGo/#g2fOut)', g2f('g2fFile') && g2f('g2fGo') && g2f('g2fOut') && inExp ? 'PASS' : 'FAIL',
+      inExp ? 'đủ 3 id trong #p-exp' : 'thiếu id hoặc không nằm trong #p-exp', '314_ui_glb2fbx.js mount vào #p-exp');
+    push('UI 314 · nút Huỷ + tiến trình (#g2fCancel, #g2fBar/#g2fPct)', g2f('g2fCancel') && g2f('g2fBar') && g2f('g2fPct') ? 'PASS' : 'FAIL',
+      g2f('g2fCancel') ? 'có nút Huỷ + thanh %' : 'thiếu nút Huỷ/tiến trình', 'huỷ thật qua isCancelled() — xem hàng Huỷ dưới');
+    let gateOk = true, gateWhy = '';
+    try { const EB = (A.RIGCHECK && A.RIGCHECK.EXPORT_BUTTONS) || [];
+      gateOk = !EB.some(x => (Array.isArray(x) ? x[0] : x) === 'g2fGo') && !['bBvh', 'bGlb', 'bFbx', 'bAll'].includes('g2fGo');
+      gateWhy = 'EXPORT_BUTTONS: ' + (EB.map(x => Array.isArray(x) ? x[0] : x).join(',') || 'không đọc được'); }
+    catch (e) { gateOk = false; gateWhy = e.message; }
+    push('UI 314 · #g2fGo KHÔNG nằm trong EXPORT_BUTTONS (không qua cổng 12_ui.js:123 / 34_rigcheck.js:548)', gateOk ? 'PASS' : 'FAIL', gateWhy, 'file 0 clip chuyển được — không cần S.anim && S.target');
+    const limitTxt = (g2f('g2fLimit') ? g2f('g2fLimit').textContent : '') + ' ' + (g2f('g2fSec') ? g2f('g2fSec').textContent : '');
+    push('UI 314 · ghi rõ mất mát v1 (chỉ baseColor, normal/metallic mất, 30 fps)', /baseColor/.test(limitTxt) && /normal/i.test(limitTxt) && /30 fps/.test(limitTxt) ? 'PASS' : 'FAIL',
+      /baseColor/.test(limitTxt) ? 'có cảnh báo baseColor/normal/30 fps' : 'thiếu cảnh báo mất mát', 'không được ghi "giữ nguyên 100%"');
+    push('UI 314 · nút "Dùng GLB đang mở" tồn tại (#g2fUseScene)', g2f('g2fUseScene') ? 'PASS' : 'FAIL',
+      g2f('g2fUseScene') ? 'có nút (chỉ bật khi rig đích là GLB gốc)' : 'thiếu nút', 'v1: chỉ bật khi S.target.source === "glb" + còn extra.gltf');
+    // ---- API 313 ----
+    const G = (typeof window !== 'undefined') ? window.GLB2FBX : null;
+    const hasApi = !!(G && typeof G.convert === 'function' && typeof G.verifyBack === 'function');
+    push('API 313 · window.GLB2FBX.convert + verifyBack có mặt', hasApi ? 'PASS' : 'INFO',
+      hasApi ? 'đủ 2 hàm theo hợp đồng' : 'chờ Đội 2 — src/313_glb2fbx.js chưa nạp', 'UI + test convert dưới đây INFO-bỏ qua nếu thiếu 313');
+    if (!hasApi || !window.MONK_GLB_B64) {
+      if (!window.MONK_GLB_B64) push('GLB monk nhúng trong trang (MONK_GLB_B64) để convert thử', 'FAIL', 'thiếu', 'cần MONK_GLB_B64 làm GLB thử trong trang');
+      const nPass = ba.filter(r => r.status === 'PASS').length, nFail = ba.filter(r => r.status === 'FAIL').length, nInfo = ba.filter(r => r.status === 'INFO').length;
+      rows.push(row('BA', 'GLB → FBX trực tiếp · TỔNG', nFail ? 'FAIL' : nInfo ? 'INFO' : 'PASS', `${nPass} PASS / ${nFail} FAIL / ${nInfo} INFO / ${ba.length} hàng`, 'chờ Đội 2 (313) để chạy phần convert'));
+      return;
+    }
+    // ---- Convert GLB monk nhúng trong trang (luôn có, không cần fetch) ----
+    let bufM = null, sc0 = null;
+    try {
+      const bin = atob(window.MONK_GLB_B64), u = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      bufM = u.buffer; sc0 = GLTF.parse(bufM.slice(0));
+    } catch (e) { push('GLB monk · parse bằng GLTF.parse để lấy số "trước"', 'FAIL', e.message, 'MONK_GLB_B64 hỏng?'); }
+    if (sc0) {
+      const c0 = counts(sc0), ji0 = jsonInfo(bufM) || { images: c0.textures };
+      const prog = []; let progBad = 0;
+      const t0 = performance.now();
+      try {
+        const res = await G.convert(bufM, { filename: 'hoathuong2.glb', onProgress: (pct, step) => { prog.push([pct, step || '']); if (!(pct >= 0 && pct <= 100)) progBad++; }, isCancelled: () => false });
+        const ms = Math.round(performance.now() - t0);
+        const bytes = res.bytes, magic = new TextDecoder().decode(new Uint8Array(bytes.buffer || bytes, (bytes.byteOffset || 0), 18));
+        const ver = new DataView(bytes.buffer || bytes, bytes.byteOffset || 0).getUint32(23, true);
+        push('Convert monk · FBX ra là nhị phân 7.4 (magic + version 7400)', magic === 'Kaydara FBX Binary' && ver === 7400 ? 'PASS' : 'FAIL',
+          magic + ' · v' + ver + ' · ' + (bytes.length / 1024).toFixed(0) + ' KB · ' + ms + ' ms', 'FBX.write serialize() — header 27 byte, version 7400');
+        push('Convert monk · onProgress gọi được, % trong [0,100]', prog.length >= 1 && progBad === 0 ? 'PASS' : 'FAIL',
+          prog.length + ' lần gọi · bước cuối "' + (prog.length ? prog[prog.length - 1][1] : '') + '"', 'tiến trình thật: % + bước — ETA do UI tính từ onProgress');
+        let back = null; try { back = await G.verifyBack(bytes); } catch (e) { push('Convert monk · verifyBack chạy được', 'FAIL', e.message, 'window.GLB2FBX.verifyBack(bytes) — async, phải await'); }
+        if (back) {
+          push('Convert monk · verts trước/sau', back.verts === c0.verts ? 'PASS' : 'FAIL', c0.verts + ' → ' + back.verts, 'verifyBack vs GLTF.parse');
+          push('Convert monk · polys trước/sau', back.polys === c0.polys ? 'PASS' : 'FAIL', c0.polys + ' → ' + back.polys, 'verifyBack vs GLTF.parse');
+          push('Convert monk · xương trước/sau', back.bones === c0.bones ? 'PASS' : 'FAIL', c0.bones + ' → ' + back.bones, 'verifyBack vs GLTF.parse');
+          push('Convert monk · clip trước/sau', back.clips.length === c0.clips ? 'PASS' : 'FAIL', c0.clips + ' → ' + back.clips.length, '0 clip vẫn phải chuyển được — xem hàng 0-clip dưới');
+          push('Convert monk · texture v1: chỉ giữ baseColor (' + ji0.images + ' ảnh → ' + back.textures + ')', back.textures === c0.textures ? 'PASS' : 'FAIL',
+            ji0.images + ' ảnh trong GLB → ' + back.textures + ' texture FBX (giữ ' + c0.textures + ' baseColor/mesh)', 'mất normal + metallicRoughness là ĐÚNG thiết kế v1, đã báo trước trong UI');
+          push('Convert monk · verifyBack ok', back.ok !== false ? 'PASS' : 'FAIL', 'ok=' + back.ok, 'FBX.parse đọc lại được file vừa xuất');
+        }
+        // FBX.parse lại + so clip/fps/frame/digest/vị trí khớp
+        try {
+          const scB = await FBX.parse(bytes.buffer.slice(bytes.byteOffset || 0, (bytes.byteOffset || 0) + bytes.byteLength));
+          const cB = counts(scB);
+          const namesOk = JSON.stringify(cB.clipNames) === JSON.stringify(c0.clipNames);
+          push('Convert monk · tên clip giữ nguyên sau FBX.parse', namesOk ? 'PASS' : 'FAIL',
+            c0.clips + ' clip: ' + c0.clipNames.join(', '), 'không đổi tên clip');
+          let framesOk = true, fpsOk = true, durWorst = 0;
+          for (const a0 of sc0.anims) { const a1 = scB.anims.find(a => a.name === a0.name);
+            if (!a1 || a1.n !== a0.n) framesOk = false;
+            if (!a1 || a1.fps !== a0.fps) fpsOk = false;
+            if (a1) durWorst = Math.max(durWorst, Math.abs(a1.n / a1.fps - a0.n / a0.fps)); }
+          push('Convert monk · fps từng clip giữ đúng gốc (trước == sau)', fpsOk ? 'PASS' : 'FAIL',
+            'trước ' + sc0.anims.map(a => a.name + ' ' + a.fps + 'fps').join(' · ') + ' · sau ' + scB.anims.map(a => a.name + ' ' + a.fps + 'fps').join(' · '), 'Đội 2 đã sửa hard-code 30 fps (03 detectFps + 05 detectFpsFromKeys) — fps gốc từ lưới sampler times');
+          push('Convert monk · frame count từng clip trước/sau', framesOk ? 'PASS' : 'FAIL',
+            sc0.anims.map(a => a.name + ' ' + a.n + 'f').join(' · ') + ' · lệch thời lượng tối đa ' + durWorst.toFixed(3) + ' s', 'frame = round(t*fps_gốc)+1 — thời lượng giữ gần đúng');
+          if (sc0.anims.length) {
+            const a0 = sc0.anims[0], a1 = scB.anims.find(a => a.name === a0.name) || scB.anims[0];
+            const c = compareAnim(sc0, a0, scB, a1);
+            push('Convert monk · vị trí khớp sau roundtrip (clip "' + a0.name + '")', c.worst * 1000 <= 15 ? 'PASS' : 'FAIL',
+              'lệch tối đa ' + (c.worst * 1000).toFixed(2) + ' mm · TB ' + (c.mean * 1000).toFixed(2) + ' mm · digest track trước/sau ' + digest(a0) + '/' + digest(a1),
+              'ngưỡng FBX nhóm G: 2/15 mm; digest FNV-1a chỉ đối chiếu (Euler≠quaternion nên khác nhau là bình thường)');
+          } else push('Convert monk · vị trí khớp sau roundtrip', 'INFO', 'monk 0 clip — không có clip để so', 'so khớp cần ≥1 clip');
+        } catch (e) { push('Convert monk · FBX.parse lại + so clip', 'FAIL', e.message, (e.stack || '').split('\n')[1] || ''); }
+      } catch (e) { push('Convert monk · GLB2FBX.convert chạy xong', 'FAIL', e.message, (e.stack || '').split('\n')[1] || ''); }
+      // ---- 0 clip: dựng GLB 0 clip từ monk rồi convert ----
+      try {
+        const scZ = GLTF.parse(bufM.slice(0)); scZ.anims = [];
+        const glb0 = GLTF.write(scZ, { anims: [], keepOriginal: true });
+        const buf0 = glb0.buffer.slice(glb0.byteOffset, glb0.byteOffset + glb0.byteLength);
+        const scZ0 = GLTF.parse(buf0.slice(0));
+        if ((scZ0.anims || []).length !== 0) push('GLB 0 clip · dựng file thử 0 clip từ monk', 'FAIL', (scZ0.anims || []).length + ' clip', 'GLTF.write(keepOriginal, anims=[]) phải ra 0 clip');
+        else {
+          const res0 = await G.convert(buf0, { filename: 'hoathuong2_0clip.glb', onProgress: () => {}, isCancelled: () => false });
+          const back0 = await G.verifyBack(res0.bytes);
+          push('GLB 0 clip · convert xong, verify-back 0 clip, mesh/rig giữ nguyên', back0.clips.length === 0 && back0.verts === counts(scZ0).verts && back0.bones === counts(scZ0).bones ? 'PASS' : 'FAIL',
+            'clip ' + back0.clips.length + ' · verts ' + back0.verts + '/' + counts(scZ0).verts + ' · xương ' + back0.bones + '/' + counts(scZ0).bones, 'nút mới không qua cổng S.anim && S.target nên 0 clip vẫn chuyển được');
+        }
+      } catch (e) { push('GLB 0 clip · dựng + convert file thử 0 clip', 'INFO', 'bỏ qua — ' + e.message, 'GLTF.write(keepOriginal) lỗi trên monk? kiểm bằng tay'); }
+      // ---- Huỷ thật: isCancelled() = true ngay từ đầu phải dừng convert ----
+      try {
+        const r = await G.convert(bufM, { filename: 'hoathuong2.glb', onProgress: () => {}, isCancelled: () => true });
+        push('Huỷ · convert dừng khi isCancelled()=true', r && r.cancelled === true ? 'PASS' : 'FAIL',
+          r && r.cancelled ? 'trả về {cancelled:true}' : 'convert vẫn chạy xong dù đã huỷ', 'hợp đồng: dừng giữa chừng qua isCancelled()');
+      } catch (e) {
+        const ok = e.code === 'CANCELLED' || e.code === 'ABORTED' || /huỷ|huy|abort|cancel/i.test(e.message || '');
+        push('Huỷ · convert dừng khi isCancelled()=true', ok ? 'PASS' : 'FAIL', ok ? 'ném ' + (e.code || e.message) : 'ném lỗi lạ: ' + e.message, 'hợp đồng: dừng giữa chừng qua isCancelled()');
+      }
+    }
+    // ---- 2 fixture thật (fetch cạnh bvh.html; 404 → INFO, mẫu W/AZ) ----
+    const fx = [
+      { file: 'fixtures/hoathuong3_output.glb', label: 'Fixture 1 hoathuong3 (0 clip)', exp: { verts: 4597, polys: 5492, bones: 58, clips: 0, images: 3, texFbx: 1 } },
+      { file: 'fixtures/hoathuong_rig_anim.glb', label: 'Fixture 2 hoathuong_rig_anim (9 clip)', exp: { verts: 4597, polys: 5492, bones: 59, clips: 9, images: 3, texFbx: 1 } }
+    ];
+    for (const f of fx) {
+      let buf = null;
+      try { buf = await fetchBuf(f.file); } catch (e) {
+        if (/HTTP 404/.test(e.message)) { for (const n of [f.label + ' · verts/xương/clip', f.label + ' · texture v1 (3 ảnh → 1)', f.label + ' · frame count/fps từng clip']) push(n, 'INFO', 'bỏ qua — thiếu fixture (HTTP 404)', 'copy fixtures/*.glb cạnh bvh.html để chạy hàng này'); continue; }
+        else throw e;
+      }
+      try {
+        const scF = GLTF.parse(buf.slice(0)), cF = counts(scF), jiF = jsonInfo(buf) || { images: cF.textures };
+        const resF = await G.convert(buf, { filename: f.file.split('/').pop(), onProgress: () => {}, isCancelled: () => false });
+        const backF = await G.verifyBack(resF.bytes);
+        const okF = backF.verts === f.exp.verts && backF.polys === f.exp.polys && backF.bones === f.exp.bones && backF.clips.length === f.exp.clips;
+        push(f.label + ' · verts/xương/clip', okF ? 'PASS' : 'FAIL',
+          `verts ${backF.verts}/${f.exp.verts} · polys ${backF.polys}/${f.exp.polys} · xương ${backF.bones}/${f.exp.bones} · clip ${backF.clips.length}/${f.exp.clips}`, 'số kỳ vọng từ audit §0.2 + probe fixture 2 (Blender 5.1.2)');
+        push(f.label + ' · texture v1 (3 ảnh → 1)', jiF.images === f.exp.images && backF.textures === f.exp.texFbx ? 'PASS' : 'FAIL',
+          jiF.images + ' ảnh trong GLB → ' + backF.textures + ' texture FBX', 'v1 chỉ giữ baseColor — mất normal + metallicRoughness (đã báo trước)');
+        const scBF = await FBX.parse(resF.bytes.buffer.slice(resF.bytes.byteOffset || 0, (resF.bytes.byteOffset || 0) + resF.bytes.byteLength));
+        let frOk = true, frTxt = [];
+        for (const a0 of scF.anims) { const a1 = scBF.anims.find(a => a.name === a0.name);
+          frTxt.push(a0.name + ' ' + a0.n + '→' + (a1 ? a1.n : '?') + 'f @' + (a1 ? a1.fps : '?') + 'fps');
+          if (!a1 || a1.n !== a0.n || a1.fps !== a0.fps) frOk = false; }
+        push(f.label + ' · frame count/fps từng clip', frOk ? 'PASS' : 'FAIL', frTxt.join(' · ') || '0 clip', 'fps giữ theo gốc từng clip; frame = round(t*fps_gốc)+1');
+      } catch (e) { push(f.label + ' · convert + verify-back', 'FAIL', e.message, (e.stack || '').split('\n')[1] || ''); }
+    }
+    const nPass = ba.filter(r => r.status === 'PASS').length, nFail = ba.filter(r => r.status === 'FAIL').length, nInfo = ba.filter(r => r.status === 'INFO').length;
+    rows.push(row('BA', 'GLB → FBX trực tiếp · TỔNG', nFail ? 'FAIL' : nInfo ? 'INFO' : 'PASS', `${nPass} PASS / ${nFail} FAIL / ${nInfo} INFO / ${ba.length} hàng`, 'UI 314 + convert 313 (monk trong trang + 2 fixture)'));
   }
   /* ===================== V9 · IK/FK Control Rig (Đội G, v9) =====================
      Gọi selfCheck() của cả 5 module logic mới, mỗi check thành 1 row(), giữ
@@ -1874,6 +2065,8 @@ const TESTS = (() => {
     try { await runAW(rows); } catch (e) { rows.push(row('AW', 'Bộ kiểm thử Rigify lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     throwIfCancelled(); prog(null, 'AZ · Sửa 2 bug');
     try { await runAZ(rows); } catch (e) { rows.push(row('AZ', 'Bộ kiểm thử Sửa 2 bug (Z-up + xuất nhầm clip) lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
+    throwIfCancelled(); prog(null, 'BA · GLB → FBX trực tiếp');
+    try { await runBA(rows); } catch (e) { rows.push(row('BA', 'Bộ kiểm thử GLB → FBX trực tiếp lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     throwIfCancelled(); prog(null, 'V9 · IK/FK Control Rig');
     try { await runV9(rows); } catch (e) { rows.push(row('V9', 'Bộ kiểm thử IK/FK Control Rig (V9) lỗi', 'FAIL', e.message, (e.stack || '').split('\n')[1] || '')); }
     throwIfCancelled(); prog(null, 'AM · Snapshot');
