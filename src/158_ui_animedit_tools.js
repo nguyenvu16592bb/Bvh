@@ -468,14 +468,14 @@
       var pane2 = document.createElement('div');
       pane2.id = PANEL_ID;
       pane2.className = 'pane';
-      pane2.style.display = 'none';
       pane2.innerHTML = panelHTML();
       panes.appendChild(pane2);
       /* tab chuyển như các tab sẵn có: bấm tab hiện pane, ẩn pane khác */
+      /* LAYOUT-FIX 2026-12-06: KHÔNG đặt inline display trên .pane — class .on
+         của hệ tab chung (12_ui.js + 00_shell.css:31 .pane.on) mới là công tắc
+         hiển thị (xem 152_ui_autopose_fingers.js:68). Inline display:none đè
+         class .on nên bấm tab khác pane vẫn ẩn (đầu độc toàn bộ hệ tab). */
       btn.addEventListener('click', function () {
-        var all = panes.querySelectorAll('.pane');
-        for (var i = 0; i < all.length; i++) all[i].style.display = 'none';
-        pane2.style.display = '';
         var bs = tabs.querySelectorAll('button');
         for (var k = 0; k < bs.length; k++) bs[k].classList.remove('on');
         btn.classList.add('on');

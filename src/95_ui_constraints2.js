@@ -551,6 +551,8 @@
   }
 
   A.CONSTRAINTS2UI = { mount };
-  const host = document.getElementById('p-pose');
-  if (host && A.CONSTRAINTS2) { try { mount(host); } catch (e) { log('CONSTRAINTS2UI mount lỗi:', e.message); } }
+  /* LAYOUT-FIX 2026-12-06 (carong-layout): KHÔNG tự mount vào #p-pose ở đây.
+     CaRong mount DUY NHẤT qua finishLoader → mount(#constraints2Mount) trong
+     #p-pose. Tự mount + finishLoader mount = 2 bản #v10c2box (panel Constraints
+     hiện 2 lần). Đường tự mount này chỉ dành cho bvh.html (xem chú thích đầu file). */
 })();

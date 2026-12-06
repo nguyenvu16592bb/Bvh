@@ -18,7 +18,10 @@ header.cr-top{position:static;flex:none;flex-wrap:wrap;row-gap:6px}
 .cr-top .modesw button.on{background:var(--acc);color:#071425;border-color:var(--acc)}
 .cr-top .topbtns{display:flex;gap:6px;flex-wrap:wrap}
 .cr-top .topbtns .tbtn{white-space:nowrap}
-.cr-layout{flex:1;min-height:0;display:grid;grid-template-columns:250px minmax(0,1fr) 400px}
+.cr-layout{flex:1;min-height:0;display:grid;grid-template-columns:250px minmax(0,1fr) 400px;grid-template-rows:minmax(0,1fr)}
+/* FIX-LAYOUT v2 2026-12-06: grid 1 hàng phải có minmax(0,1fr) — không thì hàng cao theo
+   nội dung, .stage phình 694px đè lên .cr-bottom (canvas che tab Graph Editor). */
+.cr-layout>.stage{min-height:0}
 .cr-left{display:flex;flex-direction:column;min-height:0;background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;padding:10px 12px 30px}
 .cr-left h3{font-size:12px;margin:14px 0 6px}
 .cr-left h3:first-child{margin-top:2px}
@@ -27,13 +30,25 @@ header.cr-top{position:static;flex:none;flex-wrap:wrap;row-gap:6px}
 .cr-tree div:hover{background:#1b2130}
 .cr-clip{display:flex;gap:6px;align-items:center;padding:4px 0}
 .cr-clip .btn{padding:4px 8px;font-size:12.5px;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cr-bottom{flex:none;border-top:1px solid var(--line);background:var(--panel)}
-.cr-bottom .btabs{display:flex;gap:2px;padding:6px 10px 0}
+/* ===== FIX LAYOUT 2026-12-06 (AUDIT-LAYOUT.md §6) — chỉ CSS, không đổi JS/logic =====
+   L1 (gốc): .cr-bottom từng không giới hạn cao → phình 1735–2837px, bóp .cr-layout về 0px.
+   Nay: .cr-bottom là flex-cột có max-height (38dvh desktop / 40dvh mobile); .btabs giữ nguyên
+   trên cùng (flex:none), .bpanes co lại (flex:1;min-height:0) và cuộn trong (overflow-y:auto)
+   nên Timeline/#tlPro/#tjPro/#ae2Pro vẫn dùng được hết mà không đè layout. Thanh transport
+   .timeline dính trên (sticky) khi cuộn trong .bpanes. */
+.cr-bottom{flex:none;border-top:1px solid var(--line);background:var(--panel);max-height:38vh;max-height:38dvh;display:flex;flex-direction:column;min-height:0}
+.cr-bottom .btabs{display:flex;gap:2px;padding:6px 10px 0;flex:none}
 .cr-bottom .btabs button{background:none;border:0;border-bottom:2px solid transparent;padding:8px 12px;color:var(--mut);cursor:pointer;font-weight:600}
 .cr-bottom .btabs button.on{color:var(--txt);border-bottom-color:var(--acc)}
-.cr-bottom .bpanes{padding:4px 10px 10px}
+.cr-bottom .bpanes{padding:4px 10px 10px;flex:1;min-height:0;overflow-y:auto}
 .cr-bottom .bpane{display:none}
 .cr-bottom .bpane.on{display:block}
+#crBp-timeline .timeline{position:sticky;top:0;z-index:2}
+/* L4/L5: thanh tab không được co về 1px (flex:none + sàn 40px); tab 1 hàng cuộn ngang
+   (nowrap — bỏ wrap 12 hàng cũ chiếm hết aside) + mask mờ báo còn tab; pane có sàn cao. */
+.tabs{flex:none;min-height:40px;flex-wrap:nowrap;-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
+.pane{flex:1;min-height:120px}
+.pane.on{min-height:200px}
 #carongTimeline{border-top:0}
 .cr-dope{font:12px var(--mono);max-height:150px;overflow-y:auto}
 .cr-dope-row{display:grid;grid-template-columns:170px 1fr;gap:8px;align-items:center;padding:1px 0}
@@ -50,13 +65,25 @@ body[data-cr-mode="accurig"] #crModeAccu{box-shadow:0 0 0 2px var(--acc2)}
 body[data-cr-mode="cascadeur"] #crModeCasc{box-shadow:0 0 0 2px var(--acc2)}
 @media (max-width:900px){
   .cr-layout{display:flex;flex-direction:column;overflow-y:auto}
-  .cr-layout .stage{height:47vh;height:47dvh;flex:none;border-right:0;border-bottom:1px solid var(--line)}
-  .cr-left{order:2;border-right:0;border-top:1px solid var(--line);overflow:visible;padding-bottom:20px}
-  .cr-layout aside{order:3}
-  .cr-bottom{order:4}
+  .cr-layout .stage{height:42vh;height:42dvh;flex:none;border-right:0;border-bottom:1px solid var(--line)}
+  /* L4/L5 mobile: aside lên ngay sau canvas (order:2, trước .cr-left) để tab tới được
+     sau 1 lần cuộn nhẹ; aside không co về 0 (flex:none + sàn 360px → pane ≈ 210px). */
+  .cr-left{order:3;border-right:0;border-top:1px solid var(--line);overflow:visible;padding-bottom:20px}
+  .cr-layout aside{order:2;flex:none;min-height:360px}
+  /* L1 mobile: panel dưới tối đa 40dvh, cuộn trong (kế thừa flex-cột + .bpanes ở trên).
+     Stage 42dvh + bottom 40dvh để tab strip ló ra ngay trên nếp gấp 844px. */
+  .cr-bottom{order:4;max-height:40vh;max-height:40dvh}
   .cr-float{right:8px;left:8px;width:auto;top:60px}
   header.cr-top h1 small{display:none}
   .cr-top .pill{max-width:34vw}
+  /* L6: header mobile 2 hàng (~77px thay vì 250px) — hàng 1: tiêu đề + pill;
+     hàng 2: mode + nút top cuộn ngang trong 1 hàng (không wrap thành ~6 hàng nữa). */
+  header.cr-top{padding:8px 10px;row-gap:4px}
+  .cr-top h1{order:1}
+  .cr-top .pill{order:2}
+  .cr-top .modesw{order:3;flex:none}
+  .cr-top .topbtns{order:4;flex:1 1 0;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .cr-top .topbtns .tbtn{flex:none}
 }
 </style>
 </head>
@@ -382,8 +409,8 @@ body[data-cr-mode="cascadeur"] #crModeCasc{box-shadow:0 0 0 2px var(--acc2)}
         <div class="row"><label><input type="checkbox" id="vOnion"> Bóng ma (onion skin)</label><input type="number" id="vOnionStep" value="5" min="1" max="60" style="max-width:70px"><span class="mono">frame / bước</span></div>
         <div class="note">Phím tắt: <span class="k">V</span> xem · <span class="k">R</span> FK · <span class="k">G</span> IK · <span class="k">T</span> gốc · <span class="k">B</span> khớp · <span class="k">P</span> cọ · <span class="k">F</span> căn vào xương chọn · <span class="k">M</span> lật gương · <span class="k">K</span> key · <span class="k">Ctrl+Z / Ctrl+Y</span> · <span class="k">1–6</span> góc nhìn · <span class="k">Del</span> xương về nghỉ</div>
       </div></details>
+      <div id="constraints2Mount"></div>
     </div>
-    <div id="constraints2Mount"></div>
     <div class="pane" id="p-def">
       <details class="sec" open><summary>Định nghĩa rig (vài cú chạm)</summary><div>
         <div class="note">Chạm 1 ô vai trò → chạm khớp trong viewport (hoặc danh sách xương) để gán. Bật đối xứng: gán bên trái tự gán bên phải theo tên. Xanh = đã gán · đỏ = thiếu (bắt buộc) · xám = tuỳ chọn.</div>
