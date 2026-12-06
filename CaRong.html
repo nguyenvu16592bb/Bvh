@@ -140,7 +140,7 @@ body[data-cr-mode="cascadeur"] #crModeCasc{box-shadow:0 0 0 2px var(--acc2)}
   <aside>
     <div class="tabs" id="tabs">
       <button data-t="src" class="on">1 · Nguồn</button><button data-t="rig">2 · Rig đích</button><button data-t="solve">3 · Giải &amp; lọc</button>
-      <button data-t="exp">4 · Xuất</button><button data-t="test">5 · Kiểm thử</button><button data-t="bone">6 · Xương</button><button data-t="skin">7 · Da &amp; weight</button><button data-t="pose">8 · IK / FK</button><button data-t="def">9 · Định nghĩa · Hình · Remap</button><button data-t="adv">10 · Nâng cao · Auto-Rig</button><button data-t="help">Hướng dẫn</button><button data-t="carongio">★ Nhập / Xuất</button><button data-t="accurig">AccuRIG</button><button data-t="cascadeur">Cascadeur</button><button data-t="physics">Vật lý</button><button data-t="ai">AI Assistant</button><button data-t="qastudio">QA Studio</button>
+      <button data-t="exp">4 · Xuất</button><button data-t="test">5 · Kiểm thử</button><button data-t="bone">6 · Xương</button><button data-t="skin">7 · Da &amp; weight</button><button data-t="pose">8 · IK / FK</button><button data-t="def">9 · Định nghĩa · Hình · Remap</button><button data-t="adv">10 · Nâng cao · Auto-Rig</button><button data-t="help">Hướng dẫn</button><button data-t="carongio">★ Nhập / Xuất</button><button data-t="accurig">AccuRIG</button><button data-t="cascadeur">Cascadeur</button><button data-t="physics">Vật lý</button><button data-t="aigen">🤖 AI Generate</button><button data-t="ai">AI Assistant</button><button data-t="qastudio">QA Studio</button>
     </div>
     <div class="pane on" id="p-src">
       <h3>Video → điểm khớp (MediaPipe Pose)</h3>
@@ -585,7 +585,7 @@ FBX: Lcl Rotation XYZ: R = Rz·Ry·Rx (độ),  KTime = giây × 46 186 158 000,
       <div class="row"><button class="btn ok" id="crExpAll">Xuất BVH + GLB + FBX, đọc lại &amp; kiểm thử</button></div>
       <div class="note">Các nút xuất bấm lại đúng nút ở tab 4 · Xuất (cùng handler, cùng file) — theo mẫu nút 📷 Chụp frame ở bvh.html. <b>USD: chưa làm được (stretch §15)</b> — không có nút xuất USD.</div>
       <h3>Trạng thái module mới</h3>
-      <div class="note" id="crModStatus">Đang nạp module mới 94–160…</div>
+      <div class="note" id="crModStatus">Đang nạp module mới 94–160 + 161–182, 201–202, 241–254, 281–308, 311–312…</div>
     </div>
     <div class="pane" id="p-accurig">
       <h3>AccuRIG — Auto-Rig 1 click</h3>
@@ -631,6 +631,14 @@ FBX: Lcl Rotation XYZ: R = Rz·Ry·Rx (độ),  KTime = giây × 46 186 158 000,
       <div id="qaVideoMount"></div>
       <h3>5 · QA Dashboard — Phase 17 (133/134)</h3>
       <div id="qaDashMount"></div>
+    </div>
+    <div class="pane" id="p-aigen">
+      <h3>🤖 AI Generate — Motion Plan · Text/Image · Motion · Style · Transition · Combo · Physics · Batch (procedural)</h3>
+      <div class="note"><b>Không có model AI thật nào kết nối</b> — "AI generation" = Prompt Interpreter + procedural (bảng tư thế → IK → nội suy). Mọi clip ghi <code>source:'procedural', model:null</code>. Panel của vòng CASCADEUR AI (241–252) tự mount vào pane này; panel Pose+ (245/246) ở tab 8 · IK/FK, Motion Matching (253/254) ở pane riêng #p-match, QC (253/254) ở tab QA Studio.</div>
+    </div>
+    <div class="pane" id="p-match">
+      <h3>Motion Matching &amp; Search — tìm clip khớp tư thế / vận tốc (procedural)</h3>
+      <div class="note">Similarity là metric hình học tường minh (góc khớp + quỹ đạo hông), không embedding, không model AI. Panel #mqbox (254) tự mount vào pane này.</div>
     </div>
     <div id="log"></div>
   </aside>
@@ -810,7 +818,7 @@ FBX: Lcl Rotation XYZ: R = Rz·Ry·Rx (độ),  KTime = giây × 46 186 158 000,
    - Dope Sheet that: doc tu S.anim.tracks (Map nodeIdx -> {r, t}).
    - AI Assistant: CHI lenh local that (idle / kiem tra rig / xuat / doi
      che do). Chua co AI API key — lenh la tra "chua ho tro", khong gia AI.
-   - Loader dong nap tuan tu 61 module moi 94..160 (file nao chua co thi
+   - Loader dong nap tuan tu 127 module moi (file nao chua co thi
      ghi "cho module", khong crash trang). Ten BVHAPP.<KEY> duoi day la
      DA XAC NHAN voi file da co (94 CONSTRAINTS2, 101 VIEWPORTPRO, 103
      TIMELINE, 105 TRAJ, 107 MOCAPX, 111 SECONDARY); voi file chua co,
@@ -1039,7 +1047,13 @@ $("crAiCmd").addEventListener("keydown", function (e) { if (e.key === "Enter") $
    123_video_mocap.js + 124_ui_video_mocap.js trong CaRong.html da duoc
    go boi build-carong.py (buoc 11) — khong can comment tay.
    131–134: Doi 16 (QA Video + Dashboard) — key da xac nhan: QAVIDEO (131),
-   QADASH (133). */
+   QADASH (133).
+   161–182 videomocap / 201–202 testlab / 241–254 aigen (Doi loader 2026-12-06):
+   key core da xac nhan bang grep tren file that; file UI de null, TRU 166
+   (POSE3DUI), 174 (FPSUI), 252 (UIAIGENPHYS) co dang ky BVHAPP that trong code
+   (162/170/176/202 chi ghi trong comment, khong dang ky that -> null). 171
+   (three_runtime) khong dang ky BVHAPP -> null. 249/250 tu mount UI trong
+   file core (AIGENTRANSITIONUI / AIGENCOMBOUI), khong co file UI cap. */
 var NEW_MODULES = [
   { file: "src/94_constraints2.js", key: "CONSTRAINTS2", label: "Constraints 2 (mo rong)" },
   { file: "src/95_ui_constraints2.js", key: null, label: "UI Constraints 2" },
@@ -1101,14 +1115,83 @@ var NEW_MODULES = [
   { file: "src/157_animedit_tools.js", key: "ANIMEDIT", label: "AnimEdit Tools — loc/retime/tween/undo (Doi 6)" },
   { file: "src/158_ui_animedit_tools.js", key: null, label: "UI AnimEdit Tools" },
   { file: "src/159_clipset12.js", key: "CLIPSET12", label: "12 Clip Vo Hiep — procedural (Doi 7)" },
-  { file: "src/160_ui_clipset12.js", key: null, label: "UI 12 Clip Vo Hiep (tab Pose)" }
+  { file: "src/160_ui_clipset12.js", key: null, label: "UI 12 Clip Vo Hiep (tab Pose)" },
+  /* --- 20 videomocap 161-182 (vong Video Mocap; 163/164 khong ton tai, giu so) --- */
+  { file: "src/161_video_import.js", key: "VIDEOIMPORT", label: "Video Import — nhap video (videomocap)" },
+  { file: "src/162_ui_video_import.js", key: null, label: "UI Video Import" },
+  { file: "src/165_pose3d.js", key: "POSE3D", label: "Pose 3D — uoc luong pose tu video (videomocap)" },
+  { file: "src/166_ui_pose3d.js", key: "POSE3DUI", label: "UI Pose 3D" },
+  { file: "src/167_multicam.js", key: "MULTICAM", label: "Multi-Camera (videomocap)" },
+  { file: "src/168_ui_multicam.js", key: null, label: "UI Multi-Camera" },
+  { file: "src/169_model_registry.js", key: "MODELREGISTRY", label: "Model Registry (videomocap)" },
+  { file: "src/170_ui_model_registry.js", key: null, label: "UI Model Registry" },
+  { file: "src/171_three_runtime.js", key: null, label: "Three.js Runtime harness (videomocap)" },
+  { file: "src/172_ui_three_runtime.js", key: null, label: "UI Three.js Runtime" },
+  { file: "src/173_fps_export.js", key: "FPSX", label: "FPS Export (videomocap)" },
+  { file: "src/174_ui_fps_export.js", key: "FPSUI", label: "UI FPS Export" },
+  { file: "src/175_editor_video.js", key: "EDITORVIDEO", label: "Editor Video (videomocap)" },
+  { file: "src/176_ui_editor_video.js", key: null, label: "UI Editor Video" },
+  { file: "src/177_cleanup2.js", key: "CLEANUP2", label: "Cleanup 2 — khu truot/rung (videomocap)" },
+  { file: "src/178_ui_cleanup2.js", key: null, label: "UI Cleanup 2" },
+  { file: "src/179_project_save.js", key: "PROJECTSAVE", label: "Project Save (videomocap)" },
+  { file: "src/180_ui_project_save.js", key: null, label: "UI Project Save" },
+  { file: "src/181_library_profiles.js", key: "LIBRARY181", label: "Library Profiles (videomocap)" },
+  { file: "src/182_ui_library_profiles.js", key: null, label: "UI Library Profiles" },
+  /* --- 2 testlab 201/202 (vong Test Lab) --- */
+  { file: "src/201_testlab.js", key: "TESTLAB", label: "Test Lab (testlab)" },
+  { file: "src/202_ui_testlab.js", key: null, label: "UI Test Lab" },
+  /* --- 14 aigen 241-254 (vong AI Generator; 249/250 tu mount UI, khong co file UI cap) --- */
+  { file: "src/241_aigen_plan.js", key: "AIGENPLAN", label: "AI Gen — Plan (aigen)" },
+  { file: "src/242_ui_aigen_plan.js", key: null, label: "UI AI Gen Plan" },
+  { file: "src/243_aigen_image.js", key: "AIGENIMAGE", label: "AI Gen — Image (aigen)" },
+  { file: "src/244_ui_aigen_image.js", key: null, label: "UI AI Gen Image" },
+  { file: "src/245_aigen_poseplus.js", key: "POSEPLUS", label: "AI Gen — Pose+ (aigen)" },
+  { file: "src/246_ui_aigen_poseplus.js", key: null, label: "UI AI Gen Pose+" },
+  { file: "src/247_aigen_motion.js", key: "AIGENMOTION", label: "AI Gen — Motion (aigen)" },
+  { file: "src/248_ui_aigen_motion.js", key: null, label: "UI AI Gen Motion" },
+  { file: "src/249_aigen_transition.js", key: "AIGENTRANSITION", label: "AI Gen — Transition, tu mount UI (aigen)" },
+  { file: "src/250_aigen_combo.js", key: "AIGENCOMBO", label: "AI Gen — Combo, tu mount UI (aigen)" },
+  { file: "src/251_aigen_physics_batch.js", key: "AIGENPHYS", label: "AI Gen — Physics Batch (aigen)" },
+  { file: "src/252_ui_aigen_physics_batch.js", key: "UIAIGENPHYS", label: "UI AI Gen Physics Batch" },
+  { file: "src/253_aigen_match_qc.js", key: "AIGENMATCHQC", label: "AI Gen — Match QC (aigen)" },
+  { file: "src/254_ui_aigen_match_qc.js", key: null, label: "UI AI Gen Match QC" },
+  { file: "src/305_export_presets.js", key: "EXPORTPRESET", label: "Export Presets — Blender/Three.js/Unity/Unreal/Generic (§22, Doi 7 master)" },
+  { file: "src/306_ui_export_presets.js", key: null, label: "UI Export Presets (tab Preset Xuat)" },
+  { file: "src/307_aistudio_ui.js", key: "AISTUDIOUI", label: "AI Studio UI core — sub-window registry + workspace (§23, Doi 7 master)" },
+  { file: "src/308_ui_aistudio_ui.js", key: null, label: "UI AI Studio (tab AI Studio — Right panel)" },
+  { file: "src/281_ai_core.js", key: "AICORE", label: "AI Core / Copilot — doc context that (Doi 2 MASTER)" },
+  { file: "src/282_ui_aicore.js", key: null, label: "UI AI Core / Copilot (tab AI)" },
+  { file: "src/283_model_manager.js", key: "MODELMGR", label: "AI Model Manager — noi registry 169/170 hoac AIPROVIDER 113 (Doi 2 MASTER)" },
+  { file: "src/284_ui_modelmanager.js", key: null, label: "UI AI Model Manager (tab AI)" },
+  { file: "src/311_layer_contract.js", key: "ARCH5", label: "5-Layer Architecture Contract (Doi 2 MASTER)" },
+  { file: "src/312_ui_layercontract.js", key: null, label: "UI 5-Layer Contract (tab Core/IO)" },
+  { file: "src/291_combat_metadata.js", key: "COMBATMETA", label: "Combat Metadata (§12 — Doi 5 MASTER)" },
+  { file: "src/292_ui_combat_metadata.js", key: null, label: "UI Combat Metadata (tab Pose)" },
+  { file: "src/293_variation.js", key: "VARIATION", label: "Variation Generator (§14 — Doi 5 MASTER)" },
+  { file: "src/294_ui_variation.js", key: null, label: "UI Variation Generator (tab Pose)" },
+  { file: "src/295_matching.js", key: "MATCHING", label: "Motion Matching & Search (§13 — Doi 5 MASTER)" },
+  { file: "src/296_ui_matching.js", key: null, label: "UI Motion Matching (tab Pose)" },
+  { file: "src/297_style_transfer.js", key: "STYLETX", label: "Style Transfer (§15 — Doi 5 MASTER)" },
+  { file: "src/298_ui_style_transfer.js", key: null, label: "UI Style Transfer (tab Pose)" },
+  { file: "src/299_image_pose.js", key: "IMAGETOPOSE", label: "Image-to-Pose (§5 — Doi 6 MASTER)" },
+  { file: "src/300_ui_image_pose.js", key: null, label: "UI Image-to-Pose (tab Pose)" },
+  { file: "src/301_frame_analyzer.js", key: "FRAMEANALYZER", label: "Frame Analyzer (§18 + §9 — Doi 6 MASTER)" },
+  { file: "src/302_ui_frame_analyzer.js", key: null, label: "UI Frame Analyzer (tab QA Studio)" },
+  { file: "src/303_batch_factory.js", key: "BATCHFACTORY", label: "Batch Animation Factory (§20 — Doi 6 MASTER)" },
+  { file: "src/304_ui_batch_factory.js", key: null, label: "UI Batch Factory (tab AI)" },
+  { file: "src/285_rig_assistant.js", key: "RIGASSIST", label: "AI Auto Rigging Assistant — §6 master (Doi 3)" },
+  { file: "src/286_ui_rig_assistant.js", key: null, label: "UI Rig Assistant (tab RigAssist)" },
+  { file: "src/287_director.js", key: "DIRECTOR", label: "Animation Director — scene → sequence (§17, Doi 4 master)" },
+  { file: "src/288_ui_director.js", key: null, label: "UI Animation Director (tab AI)" },
+  { file: "src/289_motion_profile.js", key: "MOTIONPROFILE", label: "Character Motion Profile + Learning (§21, Doi 4 master)" },
+  { file: "src/290_ui_motion_profile.js", key: null, label: "UI Motion Profile (tab AI)" }
 ];
 function badge(id, ok, txt) { var el = $(id); if (el) { el.textContent = txt; el.className = "cr-badge" + (ok ? " ok" : ""); } }
 function finishLoader() {
   var missing = CARONG.missing, loaded = 0;
   NEW_MODULES.forEach(function (m) { if (CARONG.modules[m.file] && CARONG.modules[m.file].indexOf("loaded") === 0) loaded++; });
   var threeTxt = CARONG.three ? ("three r128 OK (REVISION " + (THREE.REVISION || "?") + ")") : (CARONG.threeFailed ? "three r128 CDN TAI LOI — viewport dung renderer WebGL2 co san, module moi can THREE phai tu kiem tra" : "three r128 chua tai — viewport dung renderer WebGL2 co san");
-  $("crModStatus").innerHTML = "<b>" + threeTxt + "</b><br>Module moi 94–160: " + loaded + "/" + NEW_MODULES.length + " da nap; cho module: " + (missing.length ? missing.join(", ") : "khong co — du het") + ".";
+  $("crModStatus").innerHTML = "<b>" + threeTxt + "</b><br>Module moi 94–160, 161–182, 201–202, 241–254, 281–308, 311–312: " + loaded + "/" + NEW_MODULES.length + " da nap; cho module: " + (missing.length ? missing.join(", ") : "khong co — du het") + ".";
   log("CARONG loader: " + loaded + "/" + NEW_MODULES.length + " module moi; missing: " + missing.join(", "));
   if (CARONG.modules["src/96_accurig.js"] && CARONG.modules["src/96_accurig.js"].indexOf("loaded") === 0) badge("accurigBadge", true, "96/97 da nap");
   if (CARONG.modules["src/98_cascadeur.js"] && CARONG.modules["src/98_cascadeur.js"].indexOf("loaded") === 0) badge("cascadeurBadge", true, "98/100 da nap");

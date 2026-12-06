@@ -1,7 +1,8 @@
 "use strict";
 /* ===================================================================================
    114_ui_aigen.js — giao diện tab 8 · AI Animation Generator §11 / Part 10 (Đội 9)
-   IIFE, append 2 khối vào #p-pose lúc khởi tạo (KHÔNG sửa shell):
+   IIFE, append 2 khối vào #p-aigen lúc khởi tạo (FIX-BLOCKER: dời từ #p-pose sang
+   #p-aigen theo TAB_SPEC §21 trong 254; KHÔNG sửa shell, KHÔNG sửa logic):
    - #aigenbox: Procedural Generator (ghi rõ "Procedural Generator — không phải AI"),
      chọn loại + prompt + frame/fps + physics/cleanup, nút tạo + xem trước.
    - #aiprovbox: trạng thái 6 AI Provider adapter (Part 10.4) — tất cả đều
@@ -65,7 +66,7 @@
     '<button class="btn sec" id="agSlideClip">Khử trượt chân (clip hiện tại)</button></div>' +
     '<div class="note" id="agClipOut">Sửa clip hiện tại (có hoàn tác): physics correction dùng RIGIFY + FOOTLOCK; cleanup despike Hampel + làm mượt; khử trượt chân khóa chân trụ theo đoạn tiếp xúc.</div>' +
     '</div></details>';
-  $('p-pose').appendChild(box);
+  $('p-aigen').appendChild(box);
 
   function doGenerate(type, frames, fps, yaw) {
     const sc = needSc(); if (!sc) return;
@@ -131,5 +132,5 @@
     provHtml +
     '<div class="note" id="aiprovOut">Fallback: mọi yêu cầu AI đều đi qua Procedural Generator local (ghi rõ procedural) cho tới khi adapter được kết nối bằng key thật qua connector flow.</div>' +
     '</div></details>';
-  $('p-pose').appendChild(provBox);
+  $('p-aigen').appendChild(provBox);
 })();
